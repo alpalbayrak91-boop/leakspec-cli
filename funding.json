@@ -1,35 +1,79 @@
 {
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
   "version": "v1.1.0",
   "entity": {
     "type": "individual",
     "role": "maintainer",
     "name": "Alp Albayrak",
     "email": "alpalbayrak91@gmail.com",
-    "description": "Independent researcher and maintainer building open-source temporal leakage, benchmark contamination, and formal Lean 4 verification tooling.",
+    "phone": "",
+    "description": "Independent researcher and maintainer building open-source temporal leakage, benchmark contamination, and formal Lean 4.36.0 verification tooling.",
     "webpageUrl": {
       "url": "https://alpalbayrak91-boop.github.io/leakspec-cli/",
-      "wellKnown": ""
+      "wellKnown": "https://github.com/alpalbayrak91-boop/leakspec-cli/blob/main/.well-known/funding-manifest-urls"
     }
   },
   "projects": [
     {
       "guid": "leakspec-cli",
       "name": "LeakSpec-CLI",
-      "description": "Zero-dependency 5-layer causal, statistical, and benchmark-contamination auditor with post-horizon CPCV & PBO, Westfall-Young NMI & Kramers-Kronig dispersion, Pigeonhole Multi-Block SimHash64/MinHash-LSH, OASIS SARIF v2.1.0, RFC 8785/6962 cryptographic digests, and Pure-Init Lean 4 proofs.",
+      "description": "Zero-dependency 6-layer causal, statistical, and benchmark-contamination auditor with post-horizon CPCV & PBO, Westfall-Young NMI, Toeplitz <12s D10 profile, OASIS SARIF v2.1.0, RFC 8785/6962 cryptographic digests, and 37 Lean 4.36.0 proofs.",
       "webpageUrl": {
         "url": "https://alpalbayrak91-boop.github.io/leakspec-cli/",
-        "wellKnown": ""
+        "wellKnown": "https://github.com/alpalbayrak91-boop/leakspec-cli/blob/main/.well-known/funding-manifest-urls"
       },
       "repositoryUrl": {
         "url": "https://github.com/alpalbayrak91-boop/leakspec-cli",
-        "wellKnown": ""
+        "wellKnown": "https://github.com/alpalbayrak91-boop/leakspec-cli/blob/main/.well-known/funding-manifest-urls"
       },
-      "licenses": ["spdx:MIT"],
-      "tags": ["mlops", "time-series", "benchmark-contamination", "formal-verification", "lean4", "sarif", "security"]
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "mlops",
+        "time-series",
+        "benchmark-contamination",
+        "formal-verification",
+        "lean4",
+        "sarif",
+        "security"
+      ]
     }
   ],
   "funding": {
-    "channels": [],
-    "plans": []
+    "channels": [
+      {
+        "guid": "direct-bank-usd",
+        "type": "bank",
+        "address": "Contact alpalbayrak91@gmail.com for USD SWIFT/wire details",
+        "description": "Direct USD grant or fellowship bank transfer in owner name."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "floss-fund-leakspec-10k",
+        "status": "active",
+        "name": "LeakSpec-CLI Open Benchmark & Lean 4 CI Tier (FLOSS/fund)",
+        "description": "Annual open-source maintenance, ML-LeakBench-200 regression CI, and zero-dependency Python/Lean 4 contamination auditing.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "direct-bank-usd"
+        ]
+      },
+      {
+        "guid": "community-any-usd",
+        "status": "active",
+        "name": "Open Goodwill Support",
+        "description": "Any one-time USD contribution toward public CI and documentation.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "direct-bank-usd"
+        ]
+      }
+    ]
   }
 }
