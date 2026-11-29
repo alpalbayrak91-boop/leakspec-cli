@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """
-Layer 1 (v2.7.0): Lopez de Prado (2018) Combinatorial Purged Cross-Validation (CPCV),
+Layer 1 (v2.7.0+): Lopez de Prado (2018) Combinatorial Purged Cross-Validation (CPCV),
 Exact Post-Horizon Effective Embargo Auditor (post_purge_anchor = max_test_label_end),
+Strict Non-Negative Bounded Split-Index Guard (closing LS27-D1a/D1b),
 Combinatorial Backtest Path Reconstruction, and Bailey & Lopez de Prado (2017)
 Probability of Backtest Overfitting (PBO) Rank-Logit Estimator.
 
@@ -30,6 +31,16 @@ def _require_int(val: object, name: str) -> int:
     if isinstance(val, bool) or not isinstance(val, int):
         raise ValueError(f"{name} must be an integer (not bool), got {val!r}")
     return val
+
+
+def _require_bounded_split_index(val: object, n_samples: int, label: str) -> int:
+    idx = _require_int(val, label)
+    if idx < 0 or idx >= n_samples:
+        raise ValueError(
+            f"{label}={idx} out of bounds for n_samples={n_samples} "
+            f"(negative Python wraparound and out-of-range indices forbidden)"
+        )
+    return int(idx)
 
 
 @dataclass(frozen=True)
@@ -177,11 +188,6 @@ def compute_post_purge_anchor(
     """
     Computes the post-horizon purge anchor index >= b_end corresponding to
     post_purge_anchor = max_test_label_end (Lopez de Prado 2018, Section 7.4).
-
-    When label horizon H >= embargo_bars, counting embargo bars from b_end
-    would collapse post-test embargo into the already-purged horizon [b_end + 1, anchor].
-    Anchoring at the last observation whose t_start <= max_test_label_end guarantees
-    a strictly positive post-horizon embargo buffer after purging completes.
     """
     post_purge_anchor = b_end
     n_samples = len(spans)
@@ -210,7 +216,6 @@ def generate_cpcv_splits(
       2. Post-horizon effective embargo starting strictly after post_purge_anchor = max_test_label_end,
       3. Complete combinatorial backtest path reconstruction.
     """
-    # Validate CPCV(N, k) group combinatorics and scalar embargo parameters at entry
     total_splits = cpcv_num_splits(n_groups, n_test_groups)
     total_paths = cpcv_num_backtest_paths(n_groups, n_test_groups)
 
@@ -334,6 +339,7 @@ def audit_cpcv_splits(
       - LS-TIME-001: Temporal monotonicity / point-in-time availability / non-finite timestamp
       - LS-TIME-002: Purging violation (overlapping train/test spans or shared index)
       - LS-TIME-003: Post-horizon effective embargo violation after post_purge_anchor
+    Enforces strict non-bool integer bounds [0, n_samples) on all split indices (closes LS27-D1a/D1b).
     """
     _require_int(min_embargo_bars, "min_embargo_bars")
     if min_embargo_bars < 0:
@@ -418,8 +424,14 @@ def audit_cpcv_splits(
         }
 
     for split_id, (train_idx_raw, test_idx_raw) in enumerate(splits):
-        train_set = {int(i) for i in train_idx_raw}
-        test_set = {int(i) for i in test_idx_raw}
+        train_set = {
+            _require_bounded_split_index(val, n_samples, f"splits[{split_id}].train[{pos}]")
+            for pos, val in enumerate(train_idx_raw)
+        }
+        test_set = {
+            _require_bounded_split_index(val, n_samples, f"splits[{split_id}].test[{pos}]")
+            for pos, val in enumerate(test_idx_raw)
+        }
         test_sorted = sorted(test_set)
         train_sorted = sorted(train_set)
 
@@ -522,15 +534,6 @@ def estimate_cpcv_pbo(
 ) -> Dict[str, object]:
     """
     Bailey, Borwein, Lopez de Prado & Zhu (2017) Probability of Backtest Overfitting (PBO).
-
-    Given S CPCV splits across M >= 2 candidate strategy configurations:
-      - In split s, select in-sample optimal strategy m* = argmax_m IS[s][m].
-      - Compute symmetric 1-based Weibull plotting-position rank in OOS[s]:
-            rank = less + 0.5 * (equal + 1)
-            omega_s = rank / (M + 1) in (0, 1)
-      - Logit lambda_s = ln(omega_s / (1 - omega_s)), which is 0.0 at exact median
-        and satisfies lambda(min) = -lambda(max).
-      - PBO = fraction of splits where lambda_s < 0.0 (IS winner underperforms OOS median).
     """
     if not is_scores_by_split or len(is_scores_by_split) != len(oos_scores_by_split):
         raise ValueError("IS and OOS score matrices must be non-empty with equal split count.")
