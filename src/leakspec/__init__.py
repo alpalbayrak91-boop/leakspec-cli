@@ -1,4 +1,4 @@
-"""LeakSpec (v2.7.0) - 5-Layer Temporal Leakage, CPCV Embargo, Contamination & Lean 4 Causal-Mask Auditor."""
+"""LeakSpec (v2.7.0) - Multi-Layer Temporal Leakage, CPCV Embargo, Contamination, CRELT/AgentLens & Lean 4 Auditor."""
 
 from .contamination_lsh import (
     ContaminationIndex,
@@ -33,6 +33,22 @@ from .cpcv_embargo import (
     generate_cpcv_splits,
     reconstruct_cpcv_paths,
 )
+from .crelt_agentlens_vendi import (
+    AgentEdge,
+    AgentNode,
+    CreltTurn,
+    SARIF_EXTENDED_V28_TAXONOMY,
+    audit_agentlens_graph,
+    audit_crelt_trajectory,
+    build_sarif_crelt_agentlens_report,
+    compare_crelt_history_policies,
+    compute_gap_and_leverage_scores,
+    compute_vendi_and_qvs,
+    compute_vendi_anomaly_scores,
+    leakspec_crelt_agentlens_gate_bps,
+    run_crelt_agentlens_vendi_audit,
+    synthesize_mitigation_ast_portfolio,
+)
 from .sarif_taxonomy import (
     EMPTY_RFC6962_MERKLE_ROOT,
     OASIS_SARIF_210_SCHEMA_URI,
@@ -63,17 +79,23 @@ from .target_mi_spectral import (
 
 __version__ = "2.7.0"
 __all__ = [
+    "AgentEdge",
+    "AgentNode",
     "CPCVSplit",
     "ContaminationIndex",
+    "CreltTurn",
     "EMPTY_RFC6962_MERKLE_ROOT",
     "LabelSpan",
     "OASIS_SARIF_210_SCHEMA_URI",
     "RecordFingerprint",
+    "SARIF_EXTENDED_V28_TAXONOMY",
     "SARIF_RULE_TAXONOMY",
     "__version__",
     "audit_against_contamination_index",
+    "audit_agentlens_graph",
     "audit_causality",
     "audit_cpcv_splits",
+    "audit_crelt_trajectory",
     "audit_csv_file",
     "audit_feature_store",
     "audit_multifeature_mi_spectral",
@@ -81,12 +103,17 @@ __all__ = [
     "audit_train_test_contamination",
     "build_contamination_index",
     "build_sarif_210_report",
+    "build_sarif_crelt_agentlens_report",
     "build_sarif_report",
     "canonical_jcs_bytes",
     "canonical_jcs_dumps",
     "canonicalize_text",
     "chi2_survival",
+    "compare_crelt_history_policies",
+    "compute_gap_and_leverage_scores",
     "compute_post_purge_anchor",
+    "compute_vendi_and_qvs",
+    "compute_vendi_anomaly_scores",
     "containment_ratio",
     "cpcv_num_backtest_paths",
     "cpcv_num_splits",
@@ -101,6 +128,7 @@ __all__ = [
     "hamming_distance64",
     "jaccard_similarity",
     "kk_spectral_defect_from_impulse",
+    "leakspec_crelt_agentlens_gate_bps",
     "load_feature_store_csv",
     "minhash_signature",
     "mv_kk_joint_audit",
@@ -109,7 +137,9 @@ __all__ = [
     "rfc6962_leaf_hash",
     "rfc6962_merkle_root_hex",
     "rfc6962_node_hash",
+    "run_crelt_agentlens_vendi_audit",
     "run_five_layer_audit",
     "simhash64",
+    "synthesize_mitigation_ast_portfolio",
     "verify_causal_mask_matrix",
 ]

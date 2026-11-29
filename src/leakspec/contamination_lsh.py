@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """
-Layer 3 (v2.7.0): Train-Test Benchmark Contamination Engine
-Exact Sublinear Pigeonhole Multi-Block SimHash64 Indexing (Charikar 2002) +
-MinHash-LSH Banding (Broder 1997) + Decimal-Before-Punctuation & Full Unicode
-isalnum() Canonical n-gram Fingerprinting.
+Layer 3 (v2.7.0+): Train-Test Benchmark Contamination Engine
+Exact Sublinear 64-Slice Pigeonhole Multi-Block SimHash64 Indexing (Charikar 2002) +
+MinHash-LSH Banding (Broder 1997) + Lexical-Content Guard (closing LS27-D2a/D2b) +
+Decimal-Before-Punctuation & Full Unicode isalnum() Canonical n-gram Fingerprinting.
 
 Zero external dependencies (Pure Python 3.10+ standard library).
 """
@@ -22,7 +22,6 @@ _WS_RE = re.compile(r"\s+")
 _NUM_RE = re.compile(r"(?<!\w)\d+(?:[.,]\d+)*(?!\w)")
 _NON_ALNUM_UNICODE_RE = re.compile(r"[^\w\s]|_")
 
-# Precomputed 256-entry 128-bit SWAR lookup table expanding 8 bits into 8 x 16-bit lanes
 _SWAR_BYTE_16: Tuple[int, ...] = tuple(
     sum(((byte_val >> bit) & 1) << (16 * bit) for bit in range(8))
     for byte_val in range(256)
@@ -42,6 +41,21 @@ def canonicalize_text(text: str, mask_numbers: bool = False) -> str:
         norm = _NUM_RE.sub(" num ", norm)
     cleaned = _NON_ALNUM_UNICODE_RE.sub(" ", norm)
     return _WS_RE.sub(" ", cleaned).strip()
+
+
+def _has_substantive_lexical_content(canon: str, mask_numbers: bool) -> bool:
+    """
+    Prevents empty/punctuation-only records ('---' vs '!!!') or bare masked
+    numbers ('42' -> 'num' vs '99999' -> 'num') from colliding on sha256('')
+    or synthetic 'num' placeholders (closes LS27-D2a).
+    """
+    if not canon:
+        return False
+    if mask_numbers:
+        tokens = canon.split()
+        if not any(tok != "num" for tok in tokens):
+            return False
+    return True
 
 
 def _ngrams_from_canonical(
@@ -86,8 +100,6 @@ def _blake64(token: str) -> int:
 def simhash64(features: Sequence[str] | Set[str]) -> int:
     """
     Charikar (2002) 64-bit SimHash over canonical features using BLAKE2b-64.
-    Uses exact 1024-bit SWAR (64 x 16-bit lane) bit-parallel accumulation in C-int
-    arithmetic, producing bit-for-bit identical hashes ~20x faster than scalar loops.
     """
     n_feats = len(features)
     if n_feats == 0:
@@ -136,13 +148,10 @@ def hamming_distance64(a: int, b: int) -> int:
 
 def _simhash_pigeonhole_slices(max_hamming: int) -> List[Tuple[int, int]]:
     """
-    Partitions 64 bits into (max_hamming + 1) disjoint bit slices (offset, mask).
-    By the Pigeonhole Principle (machine-checked in LeakSpecCausalMask.lean,
-    simhash_pigeonhole_zero_block), any two 64-bit hashes with Hamming distance <= k
-    MUST match identically in at least one of the (k + 1) disjoint blocks, giving
-    exact O(1) bucket lookup without disabling SimHash above 5,000 rows.
+    Partitions 64 bits into (max_hamming + 1) disjoint non-empty bit slices
+    for all 0 <= max_hamming <= 63 (up to 64 x 1-bit slices, closing LS27-D2b).
     """
-    n_blocks = max(1, min(32, max_hamming + 1))
+    n_blocks = max(1, min(64, max_hamming + 1))
     base = 64 // n_blocks
     rem = 64 % n_blocks
     slices: List[Tuple[int, int]] = []
@@ -160,7 +169,7 @@ def _make_minhash_params(num_perm: int, seed: int = 20261126) -> List[Tuple[int,
     for i in range(num_perm):
         seed_bytes = f"leakspec-minhash-{seed}-{i}".encode("utf-8")
         digest = hashlib.blake2b(seed_bytes, digest_size=16).digest()
-        raw_a, raw_b = struct.unpack("<QQ", digest)
+        raw_a, raw_b = struct.unpack("<Q", digest[:8])[0], struct.unpack("<Q", digest[8:])[0]
         a = (raw_a % (_MERSENNE_P - 1)) + 1
         b = raw_b % _MERSENNE_P
         params.append((a, b))
@@ -214,6 +223,7 @@ class RecordFingerprint:
     minhash_sig: Tuple[int, ...]
     word_ngrams: Set[str]
     char_shingles: Set[str]
+    has_lexical_content: bool = True
 
 
 @dataclass
@@ -252,7 +262,18 @@ def _fingerprint_record(
     p_mersenne = _MERSENNE_P
     swar_tbl = _SWAR_BYTE_16
     canon = canonicalize_text(raw_text, mask_numbers=mask_numbers)
+    has_lex = _has_substantive_lexical_content(canon, mask_numbers=mask_numbers)
     sha = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+    if not has_lex:
+        return RecordFingerprint(
+            record_id=rec_id,
+            canonical_sha256=sha,
+            simhash_64=0,
+            minhash_sig=tuple(p_mersenne for _ in mh_params),
+            word_ngrams=set(),
+            char_shingles=set(),
+            has_lexical_content=False,
+        )
     w_ng, c_sh = _ngrams_from_canonical(canon, word_n=word_n, char_k=char_k)
 
     union_feats = w_ng | c_sh
@@ -316,6 +337,7 @@ def _fingerprint_record(
         minhash_sig=mhsig,
         word_ngrams=w_ng,
         char_shingles=c_sh,
+        has_lexical_content=True,
     )
 
 
@@ -348,7 +370,7 @@ def build_contamination_index(
 
     rows_per_band = num_perm // lsh_bands
     mh_params = _make_minhash_params(num_perm)
-    use_pigeonhole = simhash_max_hamming <= 31
+    use_pigeonhole = simhash_max_hamming <= 63
     sh_slices = _simhash_pigeonhole_slices(simhash_max_hamming) if use_pigeonhole else []
     swar_cache: Dict[str, int] = {}
     h61_cache: Dict[str, int] = {}
@@ -373,6 +395,8 @@ def build_contamination_index(
     ngram_inverted: Dict[str, List[int]] = {}
 
     for idx, fp in enumerate(train_fps):
+        if not fp.has_lexical_content:
+            continue
         exact_index.setdefault(fp.canonical_sha256, []).append(idx)
         for b in range(lsh_bands):
             band_key = fp.minhash_sig[b * rows_per_band : (b + 1) * rows_per_band]
@@ -449,6 +473,8 @@ def audit_against_contamination_index(
             swar_cache=index.swar_cache,
             h61_cache=index.h61_cache,
         )
+        if not te_fp.has_lexical_content:
+            continue
 
         if te_fp.canonical_sha256 in index.exact_index:
             matched_ids = [train_fps[i].record_id for i in index.exact_index[te_fp.canonical_sha256][:5]]
@@ -492,6 +518,8 @@ def audit_against_contamination_index(
                     simhash_cand_set.add(tr_idx)
         else:
             for tr_idx, tr_fp in enumerate(train_fps):
+                if not tr_fp.has_lexical_content:
+                    continue
                 if hamming_distance64(te_fp.simhash_64, tr_fp.simhash_64) <= simhash_max_hamming:
                     simhash_cand_set.add(tr_idx)
 
@@ -585,9 +613,9 @@ def audit_train_test_contamination(
     mask_numbers: bool = False,
 ) -> Dict[str, object]:
     """
-    Audits train vs. test benchmark records with 100% exact Pigeonhole Multi-Block
-    SimHash64 recall at arbitrary corpus sizes (no 5,000-row brute-force cutoff),
-    MinHash-LSH banding, and Unicode-aware canonical n-gram containment.
+    Audits train vs. test benchmark records with 100% exact 64-Slice Pigeonhole
+    Multi-Block SimHash64 recall at arbitrary corpus sizes, MinHash-LSH banding,
+    lexical-content collision protection, and Unicode-aware canonical n-grams.
     """
     index = build_contamination_index(
         train_records=train_records,

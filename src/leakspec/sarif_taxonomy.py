@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 """
-Layers 4 & 5 (v2.7.0): OASIS SARIF v2.1.0 Rule Taxonomy (LS-TIME-001..008),
+Layers 4 & 5 (v2.7.0+): OASIS SARIF v2.1.0 Rule Taxonomy (LS-TIME-001..008),
 Order-Invariant GitHub Code Scanning Fingerprints (primaryLocationLineHash),
 RFC 8785 JCS Canonical Serialization + RFC 6962 Domain-Separated SHA-256 Merkle
-Audit Digests, 14-Theorem Pure-Init Lean 4 Causal-Mask Certificate Emitter, and
-FWER-Gated 5-Layer Unified Audit Pipeline.
+Audit Digests, Non-Empty Square Causal-Mask Matrix Shape Guard (closing LS27-D4),
+14-Theorem Pure-Init Lean 4 Causal-Mask Certificate Emitter, and FWER-Gated
+5-Layer Unified Audit Pipeline.
 
 Zero external dependencies (Pure Python 3.10+ standard library).
 """
@@ -26,11 +27,6 @@ OASIS_SARIF_210_SCHEMA_URI = (
 _SARIF_SCHEMA_KEY = "\x24schema"
 _REPO_URI = "https://github.com/alpalbayrak91-boop/leakspec-cli"
 EMPTY_RFC6962_MERKLE_ROOT = hashlib.sha256(b"").hexdigest()
-
-
-# ============================================================================
-# RFC 8785 JSON Canonicalization Scheme (JCS) + RFC 6962 SHA-256 Merkle Digest
-# ============================================================================
 
 
 def _format_jcs_float(val: float) -> str:
@@ -99,6 +95,7 @@ def canonical_jcs_dumps(obj: Any) -> str:
         for key, val in obj.items():
             if not isinstance(key, str):
                 raise TypeError(f"RFC 8785 JCS requires string object keys, got {type(key).__name__}")
+            key.encode("utf-8")
             entries.append((key.encode("utf-16-be"), key, val))
         entries.sort(key=lambda item: item[0])
         return (
@@ -148,10 +145,6 @@ def rfc6962_merkle_root_hex(leaves: Sequence[bytes]) -> str:
     """Computes RFC 6962 Section 2.1 SHA-256 Merkle tree root hex digest over byte payloads."""
     return _rfc6962_mth(leaves).hex()
 
-
-# ============================================================================
-# OASIS SARIF v2.1.0 Rule Taxonomy (LS-TIME-001..008)
-# ============================================================================
 
 SARIF_RULE_TAXONOMY: Tuple[Dict[str, object], ...] = (
     {
@@ -281,7 +274,7 @@ SARIF_RULE_TAXONOMY: Tuple[Dict[str, object], ...] = (
             "text": "Formal causal-mask upper-triangular invariant failure (Lean 4 certificate check)."
         },
         "fullDescription": {
-            "text": "A model or operator weight/mask matrix contains non-zero entries for future indices (s > t), violating the machine-checked Pure-Init Lean 4 causal-mask subalgebra invariant."
+            "text": "A model or operator weight/mask matrix contains non-zero entries for future indices (s > t) or malformed/ragged dimensions, violating the machine-checked Pure-Init Lean 4 causal-mask subalgebra invariant."
         },
         "defaultConfiguration": {"level": "error"},
         "properties": {
@@ -296,7 +289,6 @@ _RULE_INDEX_MAP: Dict[str, int] = {
     str(rule["id"]): idx for idx, rule in enumerate(SARIF_RULE_TAXONOMY)
 }
 
-# Exact byte-for-byte mirror of formal/LeakSpecCausalMask.lean (Lean 4.36.0 --trust=0, 0 warnings, 0 Classical.choice)
 LEAN4_CAUSAL_MASK_THEOREM_SOURCE = r"""-- SPDX-License-Identifier: MIT
 -- LeakSpec v2.7.0 Layer 5: Constructive Pure-Init Lean 4 Proofs
 -- Covers:
@@ -676,16 +668,35 @@ def verify_causal_mask_matrix(
     tol: float = 1e-12,
     operator_name: str = "causal_operator",
 ) -> Dict[str, object]:
+    """
+    Verifies that mask_matrix is a non-empty square causal matrix with zero
+    upper-triangular entries (s > t) up to tolerance tol (closes LS27-D4).
+    """
     if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not math.isfinite(float(tol)) or float(tol) < 0.0:
         raise ValueError(f"tol must be a finite non-negative real number, got {tol!r}")
     tol_f = float(tol)
 
+    if isinstance(mask_matrix, (str, bytes)) or not isinstance(mask_matrix, Sequence):
+        raise ValueError("mask_matrix must be a sequence of row sequences")
+
     n_rows = len(mask_matrix)
     violations: List[Tuple[int, int, object]] = []
     nonfinite_count = 0
+    shape_violation_count = 0
     max_future_weight = 0.0
 
+    if n_rows == 0:
+        shape_violation_count += 1
+        violations.append((-1, -1, "EMPTY_MATRIX"))
+
     for t, row in enumerate(mask_matrix):
+        if isinstance(row, (str, bytes)) or not isinstance(row, Sequence):
+            shape_violation_count += 1
+            violations.append((t, -1, "NON_SEQUENCE_ROW"))
+            continue
+        if len(row) != n_rows:
+            shape_violation_count += 1
+            violations.append((t, len(row), f"NON_SQUARE_ROW_LEN_{len(row)}_EXPECTED_{n_rows}"))
         for s, raw_entry in enumerate(row):
             if isinstance(raw_entry, bool) or not isinstance(raw_entry, (int, float)) or not math.isfinite(float(raw_entry)):
                 nonfinite_count += 1
@@ -708,11 +719,13 @@ def verify_causal_mask_matrix(
             "operator": operator_name,
             "violation_count": len(violations),
             "nonfinite_entry_count": nonfinite_count,
+            "shape_violation_count": shape_violation_count,
             "max_future_weight": round(max_future_weight, 8),
             "witness_entries": sample,
             "detail": (
                 f"Formal causal-mask violation in '{operator_name}': {len(violations)} "
-                f"invalid or non-zero future entry/entries (nonfinite_or_bool={nonfinite_count}, "
+                f"invalid, ragged/non-square, or non-zero future entry/entries "
+                f"(shape_err={shape_violation_count}, nonfinite_or_bool={nonfinite_count}, "
                 f"max_future_abs={max_future_weight:.6g}, sample={sample})."
             ),
         })
@@ -724,6 +737,7 @@ def verify_causal_mask_matrix(
         "matrix_rows": n_rows,
         "violation_count": len(violations),
         "nonfinite_entry_count": nonfinite_count,
+        "shape_violation_count": shape_violation_count,
         "max_future_weight": round(max_future_weight, 8),
         "lean4_theorem_count": 14,
         "lean4_theorem_sha256": lean_sha256,
@@ -765,7 +779,6 @@ def build_sarif_210_report(
         msg = str(f.get("detail", f"LeakSpec violation {rule_id}"))
         props = {k: v for k, v in f.items() if k not in ("rule_id", "severity", "detail")}
 
-        # Order-invariant primaryLocationLineHash (independent of list index; closes BUG-4)
         fp_material = f"{rule_id}|{artifact_uri}|{_stable_finding_key(f)}|{msg}".encode("utf-8")
         line_hash = hashlib.sha256(fp_material).hexdigest()[:32]
         result_entry: Dict[str, object] = {
@@ -789,7 +802,6 @@ def build_sarif_210_report(
         sarif_results.append(result_entry)
         finding_leaf_hashes.append(canonical_jcs_bytes(result_entry))
 
-    # Sort leaves canonically so RFC 6962 Merkle root is also order-invariant across finding permutations
     ordered_leaves = sorted(finding_leaf_hashes)
     findings_merkle_root = rfc6962_merkle_root_hex(ordered_leaves)
 

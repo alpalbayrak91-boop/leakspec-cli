@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """
-LeakSpec CLI (v2.7.0) - 5-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
+LeakSpec CLI (v2.7.0) - Multi-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
 Westfall-Young Target-MI / Kramers-Kronig Spectral Causality, Pigeonhole Multi-Block
-SimHash64 & MinHash-LSH Contamination, OASIS SARIF v2.1.0 (LS-TIME-001..008) with
-RFC 8785 JCS + RFC 6962 Merkle Digests, and Pure-Init Lean 4 Formal Auditor.
+SimHash64 & MinHash-LSH Contamination, CRELT + AgentLens/BACGUARD + AST Vendi
+Auditor (LS-TIME-001..011), and Pure-Init Lean 4 Formal Auditor.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from .cpcv_embargo import (
     estimate_cpcv_pbo,
     generate_cpcv_splits,
 )
+from .crelt_agentlens_vendi import run_crelt_agentlens_vendi_audit
 from .sarif_taxonomy import (
     emit_lean4_causal_mask_theorem,
     run_five_layer_audit,
@@ -248,6 +249,34 @@ def _cmd_audit_five_layer(args: argparse.Namespace) -> int:
     return int(report["exit_code"])
 
 
+def _cmd_audit_crelt_agentlens(args: argparse.Namespace) -> int:
+    report = run_crelt_agentlens_vendi_audit(
+        mode=args.mode,
+        min_qvs2=args.min_qvs2,
+        artifact_uri=args.artifact_uri,
+    )
+    if args.sarif_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.sarif_out)), exist_ok=True)
+        with open(args.sarif_out, "w", encoding="utf-8") as f:
+            json.dump(report["sarif_2_1_0"], f, indent=2)
+    if args.json_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.json_out)), exist_ok=True)
+        with open(args.json_out, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+    summary = {
+        "schema_version": report["schema_version"],
+        "mode": report["mode"],
+        "overall_verdict": report["overall_verdict"],
+        "exit_code": report["exit_code"],
+        "portfolio_vs_1": report["ast_mitigation_portfolio"]["portfolio_vs_1"],
+        "portfolio_qvs_2": report["ast_mitigation_portfolio"]["portfolio_qvs_2"],
+        "gate_witness_bps": report["gate_witness_bps"],
+        "receipt_sha256": report["receipt_sha256"],
+    }
+    print(json.dumps(summary, indent=2))
+    return int(report["exit_code"])
+
+
 def _cmd_emit_lean(args: argparse.Namespace) -> int:
     src = emit_lean4_causal_mask_theorem()
     sha = hashlib.sha256(src.encode("utf-8")).hexdigest()
@@ -273,7 +302,7 @@ def _cmd_init_ci(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="leakspec",
-        description="LeakSpec CLI v2.7.0 - 5-Layer Temporal Leakage, CPCV, Contamination & Formal Auditor",
+        description="LeakSpec CLI v2.7.0 - Multi-Layer Temporal Leakage, CPCV, Contamination, CRELT/AgentLens & Formal Auditor",
     )
     parser.add_argument("--version", action="version", version="leakspec 2.7.0")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -318,6 +347,17 @@ def build_parser() -> argparse.ArgumentParser:
         p_aud.add_argument("--json-out", default=None)
         p_aud.add_argument("--sarif-out", default=None)
         p_aud.set_defaults(func=_cmd_audit_five_layer)
+
+    p_l6 = sub.add_parser(
+        "audit-crelt-agentlens",
+        help="Run Layer 6 CRELT + AgentLens/BACGUARD + AST Vendi audit",
+    )
+    p_l6.add_argument("--mode", choices=["clean", "adversarial"], default="adversarial")
+    p_l6.add_argument("--min-qvs2", type=float, default=3.0)
+    p_l6.add_argument("--artifact-uri", default="crelt_agentlens_audit.json")
+    p_l6.add_argument("--json-out", default=None)
+    p_l6.add_argument("--sarif-out", default=None)
+    p_l6.set_defaults(func=_cmd_audit_crelt_agentlens)
 
     p_lean = sub.add_parser("emit-lean", help="Emit verified Pure-Init Lean 4 causal-mask & CPCV proofs")
     p_lean.add_argument("--out", default=None, help="Optional output .lean file path")
