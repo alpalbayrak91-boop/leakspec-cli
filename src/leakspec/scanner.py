@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 """
-Multivariate Feature-Store CSV Scanner, Holm-FWER / BH-FDR Gate, and SARIF 2.1.0 Exporter.
+Multivariate Feature-Store CSV Scanner, UTF-8 BOM Hygiene (LS29-D1),
+Numeric-Epoch / Exact UTC ISO-8601 Fail-Closed Timestamp Monotonicity Gate
+(closing LS27-D3a/D3b & LS29-D2), Holm-FWER / BH-FDR Gate,
+and SARIF 2.1.0 Exporter.
 """
 
 from __future__ import annotations
@@ -23,6 +26,9 @@ from .core import (
     mv_kk_joint_audit,
 )
 
+_UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_NAIVE_EPOCH = datetime(1970, 1, 1)
+
 
 def _parse_float(raw: str | None) -> float | None:
     if raw is None:
@@ -37,6 +43,48 @@ def _parse_float(raw: str | None) -> float | None:
     return val if math.isfinite(val) else None
 
 
+def _parse_iso_datetime(s: str) -> datetime | None:
+    """Parse ISO-8601 date/datetime strings (handles trailing 'Z'/'z', +/-HH:MM offsets,
+    fractional seconds, and space/'T' separators; Python 3.10+ compatible).
+    """
+    if len(s) < 10 or s[4] != "-" or s[7] != "-":
+        return None
+    cand = s[:-1] + "+00:00" if s.endswith(("Z", "z")) else s
+    try:
+        return datetime.fromisoformat(cand)
+    except ValueError:
+        return None
+
+
+def _time_sort_key(raw: str | None) -> Tuple[int, float | int, str]:
+    """
+    Typed timestamp comparator (closes LS27-D3b & LS29-D2):
+      - Kind 0: Finite numeric epoch/bar strings ('0', '2', '10', '1700000000.5')
+        compare numerically as (0, float_val, '') so '2' < '10'.
+      - Kind 1: Timezone-aware ISO-8601 timestamps convert to exact UTC epoch
+        microseconds (int) as (1, utc_us, '') so '11:00+03:00' (08:00Z) < '10:00Z'
+        and '10:00:00Z' < '10:00:00.500Z'.
+      - Kind 2: Timezone-naive ISO-8601 timestamps convert to exact naive epoch
+        microseconds (int) as (2, naive_us, '').
+      - Kind 3: Opaque lexical timestamps compare as (3, 0, stripped_str).
+    """
+    s = (raw or "").strip()
+    num = _parse_float(s)
+    if num is not None:
+        return (0, num, "")
+    dt = _parse_iso_datetime(s)
+    if dt is not None:
+        if dt.tzinfo is not None:
+            dt_utc = dt.astimezone(timezone.utc)
+            delta = dt_utc - _UTC_EPOCH
+            utc_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+            return (1, utc_us, "")
+        delta = dt - _NAIVE_EPOCH
+        naive_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+        return (2, naive_us, "")
+    return (3, 0, s)
+
+
 def load_feature_store_csv(
     csv_path: str,
     target_col: str,
@@ -46,15 +94,28 @@ def load_feature_store_csv(
 ) -> Dict[str, object]:
     """
     Loads a time-ordered multivariate feature-store CSV with strict hygiene checks:
-      - Verifies timestamp monotonicity (or sorts when sort_by_time=True).
+      - Strips UTF-8 BOM (utf-8-sig) so Excel/Windows CSV headers match cleanly (LS29-D1).
+      - Verifies numeric/UTC-ISO-8601 timestamp monotonicity (or sorts when sort_by_time=True)
+        and flags mixed incompatible timestamp representations (LS29-D2).
       - Drops rows with non-finite/missing numeric values and logs exact drop count.
       - Auto-discovers numeric feature columns when feature_cols is omitted.
     """
-    with open(csv_path, "r", encoding="utf-8", newline="") as f:
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError(f"CSV file has no header: {csv_path}")
-        headers = list(reader.fieldnames)
+        headers = [h.lstrip("\ufeff") if isinstance(h, str) else h for h in reader.fieldnames]
+        seen_hdrs: set[str] = set()
+        dup_hdrs: List[str] = []
+        for h in headers:
+            if not isinstance(h, str) or not h.strip():
+                raise ValueError(f"Empty or non-string CSV header column detected in {csv_path}: {headers}")
+            if h in seen_hdrs and h not in dup_hdrs:
+                dup_hdrs.append(h)
+            seen_hdrs.add(h)
+        if dup_hdrs:
+            raise ValueError(f"Duplicate CSV header column(s) detected in {csv_path}: {dup_hdrs}")
+        reader.fieldnames = headers
         if target_col not in headers:
             raise ValueError(f"target_col '{target_col}' not found in headers: {headers}")
         if time_col and time_col not in headers:
@@ -74,16 +135,38 @@ def load_feature_store_csv(
 
     monotonic_ok = True
     non_monotonic_events = 0
+    mixed_timestamp_formats = False
+    missing_timestamp_rows = 0
     if time_col:
-        if sort_by_time:
-            raw_rows.sort(key=lambda r: (r.get(time_col) or ""))
-        prev_ts: str | None = None
+        _missing_ts_tokens = {"", "nan", "na", "null", "none"}
         for r in raw_rows:
-            cur = r.get(time_col) or ""
-            if prev_ts is not None and cur < prev_ts:
+            raw_ts = (r.get(time_col) or "").strip()
+            if raw_ts.lower() in _missing_ts_tokens:
+                missing_timestamp_rows += 1
+        if missing_timestamp_rows > 0:
+            monotonic_ok = False
+            non_monotonic_events += missing_timestamp_rows
+        seen_kinds = {
+            _time_sort_key(r.get(time_col))[0]
+            for r in raw_rows
+            if (r.get(time_col) or "").strip().lower() not in _missing_ts_tokens
+        }
+        if len(seen_kinds) > 1:
+            mixed_timestamp_formats = True
+            monotonic_ok = False
+            non_monotonic_events += 1
+        if sort_by_time and not mixed_timestamp_formats and missing_timestamp_rows == 0:
+            raw_rows.sort(key=lambda r: _time_sort_key(r.get(time_col)))
+        prev_key: Tuple[int, float | int, str] | None = None
+        for r in raw_rows:
+            raw_ts = (r.get(time_col) or "").strip()
+            if raw_ts.lower() in _missing_ts_tokens:
+                continue
+            cur_key = _time_sort_key(raw_ts)
+            if prev_key is not None and cur_key < prev_key:
                 monotonic_ok = False
                 non_monotonic_events += 1
-            prev_ts = cur
+            prev_key = cur_key
 
     target_vals: List[float] = []
     feat_vals: Dict[str, List[float]] = {c: [] for c in selected_cols}
@@ -118,6 +201,8 @@ def load_feature_store_csv(
         "n_dropped_rows": dropped_rows,
         "timestamp_monotonic": monotonic_ok,
         "non_monotonic_events": non_monotonic_events,
+        "mixed_timestamp_formats": mixed_timestamp_formats,
+        "missing_timestamp_rows": missing_timestamp_rows,
         "target": target_vals,
         "features": feat_vals,
     }
@@ -280,6 +365,56 @@ def audit_feature_store(
     joint_only_detection = mv_triggered and (len(leaked_features) == 0)
     store_leaked = bool(leaked_features) or mv_triggered
 
+    min_required_samples = max(ar_p + causal_lags + acausal_lags + 2, 24)
+    coverage_findings: List[Dict[str, object]] = []
+    if len(active_features) == 0:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "ZERO_ACTIVE_FEATURES",
+            "d_total_features": len(features),
+            "d_skipped_features": len(skipped_features),
+            "detail": (
+                f"Zero active features audited (d_total={len(features)}, "
+                f"d_skipped={len(skipped_features)}): fail-closed coverage gate "
+                f"prevents silent CAUSAL_CLEAN bypass."
+            ),
+        })
+    if len(target) < min_required_samples:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "INSUFFICIENT_SAMPLES",
+            "n_samples": len(target),
+            "min_required_samples": min_required_samples,
+            "detail": (
+                f"Insufficient sample count (n_samples={len(target)} < "
+                f"min_required={min_required_samples}): causal lag regression "
+                f"lacks statistical power and fails closed."
+            ),
+        })
+    if _std(target) < 1e-12:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "CONSTANT_ZERO_VARIANCE_TARGET",
+            "n_samples": len(target),
+            "detail": (
+                "Degenerate constant target series (std < 1e-12): "
+                "causal identifiability fails closed."
+            ),
+        })
+
+    if store_leaked:
+        store_verdict = "LEAK_DETECTED"
+        exit_code_recommended = 2
+    elif coverage_findings:
+        store_verdict = "INSUFFICIENT_DATA"
+        exit_code_recommended = 3
+    else:
+        store_verdict = "CAUSAL_CLEAN"
+        exit_code_recommended = 0
+
     report: Dict[str, object] = {
         "schema_version": "kk-causalspec-v2.0",
         "source": source_label,
@@ -288,8 +423,9 @@ def audit_feature_store(
         "d_active_features": len(active_features),
         "d_skipped_features": len(skipped_features),
         "alpha_store_fwer": alpha,
-        "store_verdict": "LEAK_DETECTED" if store_leaked else "CAUSAL_CLEAN",
-        "exit_code_recommended": 2 if store_leaked else 0,
+        "store_verdict": store_verdict,
+        "exit_code_recommended": exit_code_recommended,
+        "coverage_findings": coverage_findings,
         "leaked_feature_count": len(leaked_features),
         "leaked_features": leaked_features,
         "joint_only_stealth_leak": joint_only_detection,
@@ -318,7 +454,12 @@ def audit_csv_file(
     sumrule_horizon: int = 24,
     enable_mv_kk: bool = True,
 ) -> Dict[str, object]:
-    """Loads CSV feature store and runs full 4-layer KK-CAUSALSPEC v2.0 multivariate audit."""
+    """
+    Loads CSV feature store and runs full KK-CAUSALSPEC multivariate audit.
+    Fails closed with LS-TIME-001 (store_verdict='LEAK_DETECTED', exit_code=2)
+    whenever time_col is non-monotonic (including UTC timezone inversion or mixed
+    tz-aware/naive formats) and sort_by_time=False (closes LS27-D3a & LS29-D2).
+    """
     loaded = load_feature_store_csv(
         csv_path=csv_path,
         target_col=target_col,
@@ -337,16 +478,50 @@ def audit_csv_file(
         enable_mv_kk=enable_mv_kk,
         source_label=csv_path,
     )
+    ts_mono = bool(loaded["timestamp_monotonic"])
+    non_mono_cnt = int(loaded["non_monotonic_events"])
+    mixed_fmt = bool(loaded["mixed_timestamp_formats"])
+    missing_ts = int(loaded["missing_timestamp_rows"])
     report["csv_metadata"] = {
         "target_col": loaded["target_col"],
         "time_col": loaded["time_col"],
         "n_raw_rows": loaded["n_raw_rows"],
         "n_valid_rows": loaded["n_valid_rows"],
         "n_dropped_rows": loaded["n_dropped_rows"],
-        "timestamp_monotonic": loaded["timestamp_monotonic"],
-        "non_monotonic_events": loaded["non_monotonic_events"],
+        "timestamp_monotonic": ts_mono,
+        "non_monotonic_events": non_mono_cnt,
+        "mixed_timestamp_formats": mixed_fmt,
+        "missing_timestamp_rows": missing_ts,
     }
-    # Re-seal canonical receipt including csv_metadata
+    if time_col is not None and not ts_mono:
+        report["timestamp_violation"] = True
+        if missing_ts > 0:
+            detail_msg = (
+                f"Missing or null timestamp value(s) in column '{time_col}': "
+                f"{missing_ts} row(s) lack a valid point-in-time timestamp."
+            )
+        elif mixed_fmt:
+            detail_msg = (
+                f"Ambiguous mixed timestamp representations (e.g. tz-aware + naive) in column '{time_col}'."
+            )
+        else:
+            detail_msg = (
+                f"Point-in-time timestamp monotonicity violation in column '{time_col}': "
+                f"{non_mono_cnt} out-of-order transition(s) invert future/past lag direction."
+            )
+        report["temporal_findings"] = [
+            {
+                "rule_id": "LS-TIME-001",
+                "severity": "error",
+                "time_col": time_col,
+                "non_monotonic_events": non_mono_cnt,
+                "mixed_timestamp_formats": mixed_fmt,
+                "detail": detail_msg,
+            }
+        ]
+        report["store_verdict"] = "LEAK_DETECTED"
+        report["exit_code_recommended"] = 2
+
     report_copy = {k: v for k, v in report.items() if k != "receipt_sha256"}
     canon = json.dumps(report_copy, sort_keys=True, separators=(",", ":")).encode("utf-8")
     report["receipt_sha256"] = hashlib.sha256(canon).hexdigest()
@@ -355,9 +530,66 @@ def audit_csv_file(
 
 def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
     """Builds a GitHub Code Scanning compliant SARIF 2.1.0 document from a store audit report."""
+    from . import __version__
     source_uri = str(audit_report.get("source", "feature_store.csv"))
     repo_uri = "https://github.com/alpalbayrak91-boop/leakspec-cli"
     results: List[Dict[str, object]] = []
+
+    for cf in audit_report.get("coverage_findings", []):
+        msg_c = str(cf.get("detail", "Insufficient data coverage for causal audit."))
+        reason_c = str(cf.get("reason", "COVERAGE_FAIL_CLOSED"))
+        fp_c = hashlib.sha256(
+            f"LS-DATA-001|{source_uri}|reason={reason_c}|{msg_c}".encode("utf-8")
+        ).hexdigest()[:32]
+        results.append({
+            "ruleId": "LS-DATA-001",
+            "ruleIndex": 3,
+            "level": "error",
+            "message": {"text": msg_c},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source_uri},
+                        "region": {"startLine": 1},
+                    }
+                }
+            ],
+            "partialFingerprints": {
+                "primaryLocationLineHash": fp_c,
+            },
+            "properties": {
+                "reason": reason_c,
+                "n_samples": audit_report.get("n_samples"),
+                "d_active_features": audit_report.get("d_active_features"),
+            },
+        })
+
+    for tf in audit_report.get("temporal_findings", []):
+        msg_t = str(tf.get("detail", "Point-in-time timestamp monotonicity violation."))
+        fp_t = hashlib.sha256(
+            f"LS-TIME-001|{source_uri}|time_col={tf.get('time_col')}|{msg_t}".encode("utf-8")
+        ).hexdigest()[:32]
+        results.append({
+            "ruleId": "LS-TIME-001",
+            "ruleIndex": 2,
+            "level": "error",
+            "message": {"text": msg_t},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source_uri},
+                        "region": {"startLine": 1},
+                    }
+                }
+            ],
+            "partialFingerprints": {
+                "primaryLocationLineHash": fp_t,
+            },
+            "properties": {
+                "time_col": tf.get("time_col"),
+                "non_monotonic_events": tf.get("non_monotonic_events"),
+            },
+        })
 
     for row in audit_report.get("features", []):
         if row.get("verdict") == "LEAK_DETECTED":
@@ -440,7 +672,7 @@ def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
                 "tool": {
                     "driver": {
                         "name": "LeakSpec KK-CAUSALSPEC",
-                        "version": "2.7.0",
+                        "version": __version__,
                         "informationUri": repo_uri,
                         "rules": [
                             {
@@ -455,6 +687,20 @@ def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
                                 "helpUri": f"{repo_uri}#leakspec-mv-kk-joint",
                                 "shortDescription": {
                                     "text": "Multivariate Hotelling-Martingale joint/cancellation lookahead leakage"
+                                },
+                            },
+                            {
+                                "id": "LS-TIME-001",
+                                "helpUri": f"{repo_uri}#ls-time-001",
+                                "shortDescription": {
+                                    "text": "Timestamp ordering inversion or point-in-time availability leak"
+                                },
+                            },
+                            {
+                                "id": "LS-DATA-001",
+                                "helpUri": f"{repo_uri}#ls-data-001",
+                                "shortDescription": {
+                                    "text": "Fail-closed coverage gate: zero active features, degenerate target, or insufficient sample length"
                                 },
                             },
                         ],
@@ -525,10 +771,7 @@ def generate_synthetic_d10_csv(
     seed: int = 20261125,
 ) -> Dict[str, object]:
     """
-    Generates a realistic d=10 feature-store CSV for benchmark verification:
-      - mode='mixed': 5 hard causal controls (f01..f05) + 5 distinct leak archetypes (f06..f10)
-      - mode='stealth_joint': 8 causal features + 2 stealth cancellation-mode features (f09, f10)
-      - mode='clean': 10 strictly causal correlated AR(1)+GARCH+Student-t features
+    Generates a realistic d=10 feature-store CSV for benchmark verification.
     """
     rng = random.Random(seed)
     target = _gen_ar1_garch(rng, n_rows, phi=0.88, heavy_tail=True)
@@ -537,7 +780,6 @@ def generate_synthetic_d10_csv(
     expected_leaks: List[str] = []
 
     if mode == "mixed":
-        # 5 Hard Causal Controls
         features["f01_causal_ema"] = [v + 0.3 * rng.gauss(0.0, 1.0) for v in _causal_ema(target, 0.25)]
         f_allpass = [0.0] * n_rows
         for t in range(3, n_rows):
@@ -556,7 +798,6 @@ def generate_synthetic_d10_csv(
             for t in range(n_rows)
         ]
 
-        # 5 Distinct Leak Archetypes
         features["f06_leak_shift_1bar"] = [
             0.8 * target[t] + (0.16 * target[t + 1] if t + 1 < n_rows else 0.0) + eps[t]
             for t in range(n_rows)
@@ -564,7 +805,6 @@ def generate_synthetic_d10_csv(
         features["f07_leak_filtfilt_ema"] = [
             v + 0.25 * e for v, e in zip(_filtfilt_ema(target, 0.35), eps)
         ]
-        # Zero-linear-correlation nonlinear future-volatility sizing on target innovations
         innov = [target[t] - (0.88 * target[t - 1] if t > 0 else 0.0) for t in range(n_rows)]
         features["f08_leak_nl2_future_vol"] = [
             innov[t] * (1.0 + 0.95 * (abs(innov[t + 1]) if t + 1 < n_rows else 0.0)) + 0.25 * rng.gauss(0.0, 0.5)
