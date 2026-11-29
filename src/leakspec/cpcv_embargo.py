@@ -238,14 +238,24 @@ def generate_cpcv_splits(
     else:
         h_embargo = int(math.ceil(n_samples * pct_embargo_f))
 
+    prev_ts_val: Optional[float] = None
     for i, sp in enumerate(spans):
         _require_int(sp.obs_index, f"spans[{i}].obs_index")
         ts_val = _require_finite_real(sp.t_start, f"spans[{i}].t_start")
         te_val = _require_finite_real(sp.t_end, f"spans[{i}].t_end")
         if sp.t_avail is not None:
-            _require_finite_real(sp.t_avail, f"spans[{i}].t_avail")
+            ta_val = _require_finite_real(sp.t_avail, f"spans[{i}].t_avail")
+            if ta_val > ts_val:
+                raise ValueError(
+                    f"Point-in-time violation at index {i}: t_avail ({ta_val}) > t_start ({ts_val})"
+                )
         if te_val < ts_val:
             raise ValueError(f"Invalid span at index {i}: t_end ({te_val}) < t_start ({ts_val})")
+        if prev_ts_val is not None and ts_val < prev_ts_val:
+            raise ValueError(
+                f"Non-monotonic span ordering at index {i}: t_start ({ts_val}) < prev ({prev_ts_val})"
+            )
+        prev_ts_val = ts_val
 
     embargo_time = embargo_time_f
 

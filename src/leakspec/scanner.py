@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """
-Multivariate Feature-Store CSV Scanner, Numeric-Epoch / ISO-8601 Fail-Closed
-Timestamp Monotonicity Gate (closing LS27-D3a/D3b), Holm-FWER / BH-FDR Gate,
+Multivariate Feature-Store CSV Scanner, UTF-8 BOM Hygiene (LS29-D1),
+Numeric-Epoch / Exact UTC ISO-8601 Fail-Closed Timestamp Monotonicity Gate
+(closing LS27-D3a/D3b & LS29-D2), Holm-FWER / BH-FDR Gate,
 and SARIF 2.1.0 Exporter.
 """
 
@@ -25,6 +26,9 @@ from .core import (
     mv_kk_joint_audit,
 )
 
+_UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_NAIVE_EPOCH = datetime(1970, 1, 1)
+
 
 def _parse_float(raw: str | None) -> float | None:
     if raw is None:
@@ -39,44 +43,46 @@ def _parse_float(raw: str | None) -> float | None:
     return val if math.isfinite(val) else None
 
 
-_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
-
-def _parse_iso8601_utc_parts(s: str) -> Tuple[int, int] | None:
-    """Parse ISO-8601 date/datetime (Z, +/-HH:MM, fractional seconds) into exact UTC (epoch_sec, microsec)."""
-    if not s or ("-" not in s and "T" not in s and "t" not in s):
+def _parse_iso_datetime(s: str) -> datetime | None:
+    """Parse ISO-8601 date/datetime strings (handles trailing 'Z'/'z', +/-HH:MM offsets,
+    fractional seconds, and space/'T' separators; Python 3.10+ compatible).
+    """
+    if len(s) < 10 or s[4] != "-" or s[7] != "-":
         return None
     cand = s[:-1] + "+00:00" if s.endswith(("Z", "z")) else s
     try:
-        dt = datetime.fromisoformat(cand)
+        return datetime.fromisoformat(cand)
     except ValueError:
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    else:
-        dt = dt.astimezone(timezone.utc)
-    delta = dt - _EPOCH_UTC
-    total_sec = delta.days * 86400 + delta.seconds
-    return (total_sec, delta.microseconds)
 
 
-def _time_sort_key(raw: str | None) -> Tuple[int, float, int, str]:
+def _time_sort_key(raw: str | None) -> Tuple[int, float | int, str]:
     """
     Typed timestamp comparator (closes LS27-D3b & LS29-D2):
-      - Finite numeric epoch/bar strings ('0', '2', '10', '1700000000.5') compare
-        numerically as (0, float_val, 0, '') so '2' < '10'.
-      - ISO-8601 timestamps (with Z, +/-HH:MM offsets, fractional seconds) normalize
-        to exact UTC (1, epoch_sec, microsec, '') preventing tz inversion & .500Z FP.
-      - Non-ISO lexical strings fall back to (2, 0.0, 0, stripped_str).
+      - Kind 0: Finite numeric epoch/bar strings ('0', '2', '10', '1700000000.5')
+        compare numerically as (0, float_val, '') so '2' < '10'.
+      - Kind 1: Timezone-aware ISO-8601 timestamps convert to exact UTC epoch
+        microseconds (int) as (1, utc_us, '') so '11:00+03:00' (08:00Z) < '10:00Z'
+        and '10:00:00Z' < '10:00:00.500Z'.
+      - Kind 2: Timezone-naive ISO-8601 timestamps convert to exact naive epoch
+        microseconds (int) as (2, naive_us, '').
+      - Kind 3: Opaque lexical timestamps compare as (3, 0, stripped_str).
     """
     s = (raw or "").strip()
     num = _parse_float(s)
     if num is not None:
-        return (0, num, 0, "")
-    iso_parts = _parse_iso8601_utc_parts(s)
-    if iso_parts is not None:
-        return (1, float(iso_parts[0]), iso_parts[1], "")
-    return (2, 0.0, 0, s)
+        return (0, num, "")
+    dt = _parse_iso_datetime(s)
+    if dt is not None:
+        if dt.tzinfo is not None:
+            dt_utc = dt.astimezone(timezone.utc)
+            delta = dt_utc - _UTC_EPOCH
+            utc_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+            return (1, utc_us, "")
+        delta = dt - _NAIVE_EPOCH
+        naive_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+        return (2, naive_us, "")
+    return (3, 0, s)
 
 
 def load_feature_store_csv(
@@ -88,7 +94,9 @@ def load_feature_store_csv(
 ) -> Dict[str, object]:
     """
     Loads a time-ordered multivariate feature-store CSV with strict hygiene checks:
-      - Verifies numeric/ISO timestamp monotonicity (or sorts when sort_by_time=True).
+      - Strips UTF-8 BOM (utf-8-sig) so Excel/Windows CSV headers match cleanly (LS29-D1).
+      - Verifies numeric/UTC-ISO-8601 timestamp monotonicity (or sorts when sort_by_time=True)
+        and flags mixed incompatible timestamp representations (LS29-D2).
       - Drops rows with non-finite/missing numeric values and logs exact drop count.
       - Auto-discovers numeric feature columns when feature_cols is omitted.
     """
@@ -96,7 +104,18 @@ def load_feature_store_csv(
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError(f"CSV file has no header: {csv_path}")
-        headers = list(reader.fieldnames)
+        headers = [h.lstrip("\ufeff") if isinstance(h, str) else h for h in reader.fieldnames]
+        seen_hdrs: set[str] = set()
+        dup_hdrs: List[str] = []
+        for h in headers:
+            if not isinstance(h, str) or not h.strip():
+                raise ValueError(f"Empty or non-string CSV header column detected in {csv_path}: {headers}")
+            if h in seen_hdrs and h not in dup_hdrs:
+                dup_hdrs.append(h)
+            seen_hdrs.add(h)
+        if dup_hdrs:
+            raise ValueError(f"Duplicate CSV header column(s) detected in {csv_path}: {dup_hdrs}")
+        reader.fieldnames = headers
         if target_col not in headers:
             raise ValueError(f"target_col '{target_col}' not found in headers: {headers}")
         if time_col and time_col not in headers:
@@ -116,12 +135,34 @@ def load_feature_store_csv(
 
     monotonic_ok = True
     non_monotonic_events = 0
+    mixed_timestamp_formats = False
+    missing_timestamp_rows = 0
     if time_col:
-        if sort_by_time:
-            raw_rows.sort(key=lambda r: _time_sort_key(r.get(time_col)))
-        prev_key: Tuple[int, float, int, str] | None = None
+        _missing_ts_tokens = {"", "nan", "na", "null", "none"}
         for r in raw_rows:
-            cur_key = _time_sort_key(r.get(time_col))
+            raw_ts = (r.get(time_col) or "").strip()
+            if raw_ts.lower() in _missing_ts_tokens:
+                missing_timestamp_rows += 1
+        if missing_timestamp_rows > 0:
+            monotonic_ok = False
+            non_monotonic_events += missing_timestamp_rows
+        seen_kinds = {
+            _time_sort_key(r.get(time_col))[0]
+            for r in raw_rows
+            if (r.get(time_col) or "").strip().lower() not in _missing_ts_tokens
+        }
+        if len(seen_kinds) > 1:
+            mixed_timestamp_formats = True
+            monotonic_ok = False
+            non_monotonic_events += 1
+        if sort_by_time and not mixed_timestamp_formats and missing_timestamp_rows == 0:
+            raw_rows.sort(key=lambda r: _time_sort_key(r.get(time_col)))
+        prev_key: Tuple[int, float | int, str] | None = None
+        for r in raw_rows:
+            raw_ts = (r.get(time_col) or "").strip()
+            if raw_ts.lower() in _missing_ts_tokens:
+                continue
+            cur_key = _time_sort_key(raw_ts)
             if prev_key is not None and cur_key < prev_key:
                 monotonic_ok = False
                 non_monotonic_events += 1
@@ -160,6 +201,8 @@ def load_feature_store_csv(
         "n_dropped_rows": dropped_rows,
         "timestamp_monotonic": monotonic_ok,
         "non_monotonic_events": non_monotonic_events,
+        "mixed_timestamp_formats": mixed_timestamp_formats,
+        "missing_timestamp_rows": missing_timestamp_rows,
         "target": target_vals,
         "features": feat_vals,
     }
@@ -363,7 +406,8 @@ def audit_csv_file(
     """
     Loads CSV feature store and runs full KK-CAUSALSPEC multivariate audit.
     Fails closed with LS-TIME-001 (store_verdict='LEAK_DETECTED', exit_code=2)
-    whenever time_col is non-monotonic and sort_by_time=False (closes LS27-D3a).
+    whenever time_col is non-monotonic (including UTC timezone inversion or mixed
+    tz-aware/naive formats) and sort_by_time=False (closes LS27-D3a & LS29-D2).
     """
     loaded = load_feature_store_csv(
         csv_path=csv_path,
@@ -385,6 +429,8 @@ def audit_csv_file(
     )
     ts_mono = bool(loaded["timestamp_monotonic"])
     non_mono_cnt = int(loaded["non_monotonic_events"])
+    mixed_fmt = bool(loaded["mixed_timestamp_formats"])
+    missing_ts = int(loaded["missing_timestamp_rows"])
     report["csv_metadata"] = {
         "target_col": loaded["target_col"],
         "time_col": loaded["time_col"],
@@ -393,19 +439,33 @@ def audit_csv_file(
         "n_dropped_rows": loaded["n_dropped_rows"],
         "timestamp_monotonic": ts_mono,
         "non_monotonic_events": non_mono_cnt,
+        "mixed_timestamp_formats": mixed_fmt,
+        "missing_timestamp_rows": missing_ts,
     }
     if time_col is not None and not ts_mono:
         report["timestamp_violation"] = True
+        if missing_ts > 0:
+            detail_msg = (
+                f"Missing or null timestamp value(s) in column '{time_col}': "
+                f"{missing_ts} row(s) lack a valid point-in-time timestamp."
+            )
+        elif mixed_fmt:
+            detail_msg = (
+                f"Ambiguous mixed timestamp representations (e.g. tz-aware + naive) in column '{time_col}'."
+            )
+        else:
+            detail_msg = (
+                f"Point-in-time timestamp monotonicity violation in column '{time_col}': "
+                f"{non_mono_cnt} out-of-order transition(s) invert future/past lag direction."
+            )
         report["temporal_findings"] = [
             {
                 "rule_id": "LS-TIME-001",
                 "severity": "error",
                 "time_col": time_col,
                 "non_monotonic_events": non_mono_cnt,
-                "detail": (
-                    f"Point-in-time timestamp monotonicity violation in column '{time_col}': "
-                    f"{non_mono_cnt} out-of-order transition(s) invert future/past lag direction."
-                ),
+                "mixed_timestamp_formats": mixed_fmt,
+                "detail": detail_msg,
             }
         ]
         report["store_verdict"] = "LEAK_DETECTED"
@@ -531,7 +591,7 @@ def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
                 "tool": {
                     "driver": {
                         "name": "LeakSpec KK-CAUSALSPEC",
-                        "version": "2.7.0",
+                        "version": "2.8.0",
                         "informationUri": repo_uri,
                         "rules": [
                             {

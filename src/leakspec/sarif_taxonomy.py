@@ -772,7 +772,7 @@ def build_sarif_210_report(
 
     for f in findings:
         rule_id = str(f.get("rule_id", "LS-TIME-001"))
-        rule_index = _RULE_INDEX_MAP.get(rule_id, 0)
+        rule_index = _RULE_INDEX_MAP.get(rule_id)
         level = str(f.get("severity", "error"))
         if level not in ("error", "warning", "note"):
             level = "error"
@@ -783,7 +783,10 @@ def build_sarif_210_report(
         line_hash = hashlib.sha256(fp_material).hexdigest()[:32]
         result_entry: Dict[str, object] = {
             "ruleId": rule_id,
-            "ruleIndex": rule_index,
+        }
+        if rule_index is not None:
+            result_entry["ruleIndex"] = rule_index
+        result_entry.update({
             "level": level,
             "message": {"text": msg},
             "locations": [
@@ -798,7 +801,7 @@ def build_sarif_210_report(
                 "primaryLocationLineHash": line_hash,
             },
             "properties": props,
-        }
+        })
         sarif_results.append(result_entry)
         finding_leaf_hashes.append(canonical_jcs_bytes(result_entry))
 
