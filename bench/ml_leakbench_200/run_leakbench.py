@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """
-ML-ContamAndLeakBench-200: Reproducible 200-Scenario Evaluation Suite for LeakSpec v2.7.0.
+ML-ContamAndLeakBench-200: Reproducible 200-Scenario Evaluation Suite for LeakSpec v3.1.0.
 
 Evaluates 100 clean causal / decontaminated scenarios (including constant and binary
 sparse features) and 100 leaky / contaminated scenarios across 5 families:
@@ -698,7 +698,7 @@ def run_benchmark_200() -> Dict[str, object]:
 
     summary: Dict[str, object] = {
         "benchmark": "ML-ContamAndLeakBench-200",
-        "tool_version": "2.7.0",
+        "tool_version": "3.1.0",
         "n_scenarios": n_total,
         "n_clean": n_neg,
         "n_leaky": n_pos,
@@ -745,7 +745,7 @@ def render_markdown_report(summary: Dict[str, object]) -> str:
     pf = summary["per_family"]
 
     lines = [
-        "# ML-ContamAndLeakBench-200 — Reproducible Verification Report (`LeakSpec v2.7.0`)",
+        "# ML-ContamAndLeakBench-200 — Reproducible Verification Report (`LeakSpec v3.1.0`)",
         "",
         "Deterministic 200-scenario evaluation suite (`100` clean causal / decontaminated scenarios + `100` leaky / contaminated scenarios across 5 benchmark families) executed with zero external Python dependencies.",
         "",

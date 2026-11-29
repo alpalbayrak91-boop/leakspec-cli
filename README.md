@@ -1,11 +1,11 @@
-# LeakSpec v2.7.0 — 5-Layer Causal, Statistical, Benchmark-Contamination & Lean 4 Leakage Auditor
+# LeakSpec v3.1.0 — 5-Layer Causal, Statistical, Benchmark-Contamination & Lean 4 Leakage Auditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib-blue.svg)](pyproject.toml)
 [![SARIF 2.1.0](https://img.shields.io/badge/OASIS-SARIF%20v2.1.0-informational.svg)](src/leakspec/sarif_taxonomy.py)
 [![Lean 4 Verified](https://img.shields.io/badge/Lean%204.36.0-14%20Theorems%20(--trust%3D0)-purple.svg)](formal/LeakSpecCausalMask.lean)
 
-**LeakSpec (`leakspec-kk` v2.7.0)** is an independent, zero-dependency Pure Python 3.10+ verification suite and CI/CD gate that detects temporal lookahead bias, cross-validation purging/embargo breaches, nonlinear future-target leakage, train-test benchmark contamination, and causal-mask violations across machine learning feature stores, quantitative backtests, and evaluation benchmarks.
+**LeakSpec (`leakspec-kk` v3.1.0)** is an independent, zero-dependency Pure Python 3.10+ verification suite and CI/CD gate that detects temporal lookahead bias, cross-validation purging/embargo breaches, nonlinear future-target leakage, train-test benchmark contamination, and causal-mask violations across machine learning feature stores, quantitative backtests, and evaluation benchmarks.
 
 Every audit run executes 100% offline using only the Python standard library (`0.00 USD` software cost, zero third-party runtime dependencies) and emits GitHub Code Scanning **OASIS SARIF v2.1.0** annotations (`LS-TIME-001..008`) sealed with **RFC 8785** JSON Canonicalization Scheme (JCS) and **RFC 6962** domain-separated SHA-256 Merkle digests.
 
@@ -86,7 +86,7 @@ leakspec scan \
   --json-out reports/receipt.json \
   --sarif-out reports/leakspec.sarif
 
-# 2. Run unified 5-layer v2.7.0 pipeline audit (clean or adversarial)
+# 2. Run unified 5-layer v3.1.0 pipeline audit (clean or adversarial)
 leakspec audit-v27 --mode clean --n-rows 600
 leakspec audit-v27 --mode adversarial --n-rows 600 --sarif-out reports/v27.sarif
 

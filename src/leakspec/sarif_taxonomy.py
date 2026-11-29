@@ -758,7 +758,7 @@ def _stable_finding_key(f: Mapping[str, object]) -> str:
 def build_sarif_210_report(
     findings: Sequence[Mapping[str, object]],
     artifact_uri: str = "feature_store.csv",
-    tool_version: str = "2.7.0",
+    tool_version: str = "3.1.0",
     extra_properties: Optional[Mapping[str, object]] = None,
     include_schema_key: bool = True,
 ) -> Dict[str, object]:
@@ -860,7 +860,7 @@ def run_five_layer_audit(
     mask_numbers: bool = False,
 ) -> Dict[str, object]:
     """
-    Executes all 5 LeakSpec v2.7.0 layers with strict Holm-Bonferroni FWER gating
+    Executes all 5 LeakSpec v3.1.0 layers with strict Holm-Bonferroni FWER gating
     and seals the report with RFC 8785 JCS + RFC 6962 SHA-256 Merkle audit digests.
     """
     l1 = audit_cpcv_splits(spans=spans, splits=splits, min_embargo_bars=min_embargo_bars)

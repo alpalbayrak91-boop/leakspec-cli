@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-LeakSpec CLI (v2.7.0) - Multi-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
+LeakSpec CLI (v3.1.0) - Multi-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
 Westfall-Young Target-MI / Kramers-Kronig Spectral Causality, Pigeonhole Multi-Block
 SimHash64 & MinHash-LSH Contamination, CRELT + AgentLens/BACGUARD + AST Vendi
 Auditor (LS-TIME-001..011), and Pure-Init Lean 4 Formal Auditor.
@@ -52,7 +52,7 @@ permissions:
 
 jobs:
   causal-lookahead-audit:
-    name: LeakSpec v2.7.0 5-Layer Temporal & Contamination Audit
+    name: LeakSpec v3.1.0 5-Layer Temporal & Contamination Audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -125,7 +125,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
         rep_clean = audit_csv_file(clean_csv, target_col="target_ret", time_col="ts", alpha=args.alpha)
 
         out = {
-            "benchmark": "KK-CAUSALSPEC v2.7.0 d=10 Feature-Store CSV Suite",
+            "benchmark": "KK-CAUSALSPEC v3.1.0 d=10 Feature-Store CSV Suite",
             "mixed_d10": {
                 "expected_leaks": meta_mixed["expected_leaks"],
                 "detected_leaks": rep_mixed["leaked_features"],
@@ -302,9 +302,9 @@ def _cmd_init_ci(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="leakspec",
-        description="LeakSpec CLI v2.7.0 - Multi-Layer Temporal Leakage, CPCV, Contamination, CRELT/AgentLens & Formal Auditor",
+        description="LeakSpec CLI v3.1.0 - Multi-Layer Temporal Leakage, CPCV, Contamination, CRELT/AgentLens & Formal Auditor",
     )
-    parser.add_argument("--version", action="version", version="leakspec 2.7.0")
+    parser.add_argument("--version", action="version", version="leakspec 3.1.0")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_scan = sub.add_parser("scan", help="Audit a time-ordered multivariate feature-store CSV")
@@ -339,7 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cpcv.set_defaults(func=_cmd_cpcv_bench)
 
     for cmd_name in ("audit-v25", "audit-v27"):
-        p_aud = sub.add_parser(cmd_name, help="Run unified 5-layer v2.7.0 audit (clean or adversarial mode)")
+        p_aud = sub.add_parser(cmd_name, help="Run unified 5-layer v3.1.0 audit (clean or adversarial mode)")
         p_aud.add_argument("--mode", choices=["clean", "adversarial"], default="adversarial")
         p_aud.add_argument("--n-rows", type=int, default=600)
         p_aud.add_argument("--seed", type=int, default=20261126)

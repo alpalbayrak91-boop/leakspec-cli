@@ -1,4 +1,4 @@
-"""LeakSpec (v2.7.0) - Multi-Layer Temporal Leakage, CPCV Embargo, Contamination, CRELT/AgentLens & Lean 4 Auditor."""
+"""LeakSpec (v3.1.0) - Multi-Layer Temporal Leakage, CPCV Embargo, Contamination, CRELT/AgentLens & Lean 4 Auditor."""
 
 from .contamination_lsh import (
     ContaminationIndex,
@@ -77,7 +77,7 @@ from .target_mi_spectral import (
     normalized_mutual_information,
 )
 
-__version__ = "2.7.0"
+__version__ = "3.1.0"
 __all__ = [
     "AgentEdge",
     "AgentNode",

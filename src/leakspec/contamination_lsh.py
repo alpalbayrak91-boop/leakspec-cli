@@ -37,6 +37,9 @@ def canonicalize_text(text: str, mask_numbers: bool = False) -> str:
     multilingual, mathematical, and code corpora.
     """
     norm = unicodedata.normalize("NFKC", text).casefold()
+    # Strip invisible Unicode Format (Cf) chars (ZWSP, soft-hyphen, BiDi, tags) before tokenization
+    # so adversarial zero-width injection cannot split words/numbers to evade contamination or CRELT.
+    norm = "".join(ch for ch in norm if unicodedata.category(ch) != "Cf")
     if mask_numbers:
         norm = _NUM_RE.sub(" num ", norm)
     cleaned = _NON_ALNUM_UNICODE_RE.sub(" ", norm)

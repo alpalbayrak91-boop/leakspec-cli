@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "LeakSpec v2.7.0: 5-Layer Causal, Statistical, Benchmark-Contamination, SARIF v2.1.0, and Machine-Checked Lean 4 Leakage Auditor"
+title: "LeakSpec v3.1.0: 5-Layer Causal, Statistical, Benchmark-Contamination, SARIF v2.1.0, and Machine-Checked Lean 4 Leakage Auditor"
 message: "If you use LeakSpec in academic research, quantitative validation, or ML benchmark hygiene pipelines, please cite it below."
 type: software
 authors:
@@ -9,8 +9,8 @@ authors:
 license: "MIT"
 repository-code: "https://github.com/alpalbayrak91-boop/leakspec-cli"
 url: "https://alpalbayrak91-boop.github.io/leakspec-cli/"
-version: "2.7.0"
-date-released: "2026-11-27"
+version: "3.1.0"
+date-released: "2026-11-29"
 keywords:
   - lookahead-bias
   - combinatorial-purged-cross-validation

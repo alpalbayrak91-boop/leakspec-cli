@@ -1,4 +1,4 @@
-name: LeakSpec v2.7.0 Verification & SARIF Gate
+name: LeakSpec v3.1.0 Verification & SARIF Gate
 
 on:
   pull_request:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   verify-and-audit:
-    name: LeakSpec v2.7.0 Unit Tests & 5-Layer SARIF Gate
+    name: LeakSpec v3.1.0 Unit Tests & 5-Layer SARIF Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

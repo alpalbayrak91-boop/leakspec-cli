@@ -232,7 +232,7 @@ class TestV27ForensicRegression(unittest.TestCase):
         self.assertEqual(rep["exit_code"], 0)
 
     def test_lean4_source_mirror_and_metadata_sync(self) -> None:
-        self.assertEqual(leakspec.__version__, "2.7.0")
+        self.assertEqual(leakspec.__version__, "3.1.0")
         lean_file = REPO_ROOT / "formal" / "LeakSpecCausalMask.lean"
         self.assertTrue(lean_file.is_file())
         lean_disk = lean_file.read_text(encoding="utf-8")
@@ -264,14 +264,14 @@ class TestV27ForensicRegression(unittest.TestCase):
         pub_theorems = re.findall(r"(?m)^theorem\s+([A-Za-z0-9_]+)\b", lean_disk)
         self.assertGreaterEqual(len(pub_theorems), 11)
 
-        # Metadata files must be present and version-aligned to 2.7.0 with ORCID 0009-0008-9737-4477
+        # Metadata files must be present and version-aligned to 3.1.0 with ORCID 0009-0008-9737-4477
         pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.7.0"', pyproj)
+        self.assertIn('version = "3.1.0"', pyproj)
         cff = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        self.assertIn('version: "2.7.0"', cff)
+        self.assertIn('version: "3.1.0"', cff)
         self.assertIn("0009-0008-9737-4477", cff)
         zenodo = json.loads((REPO_ROOT / ".zenodo.json").read_text(encoding="utf-8"))
-        self.assertEqual(zenodo["version"], "2.7.0")
+        self.assertEqual(zenodo["version"], "3.1.0")
         self.assertEqual(zenodo["creators"][0]["orcid"], "0009-0008-9737-4477")
         funding = json.loads((REPO_ROOT / "funding.json").read_text(encoding="utf-8"))
         self.assertEqual(funding["projects"][0]["guid"], "leakspec-cli")
@@ -284,7 +284,7 @@ class TestV27ForensicRegression(unittest.TestCase):
 
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         self.assertEqual(summary["benchmark"], "ML-ContamAndLeakBench-200")
-        self.assertEqual(summary["tool_version"], "2.7.0")
+        self.assertEqual(summary["tool_version"], "3.1.0")
         self.assertEqual(summary["n_scenarios"], 200)
         self.assertEqual(summary["n_clean"], 100)
         self.assertEqual(summary["n_leaky"], 100)

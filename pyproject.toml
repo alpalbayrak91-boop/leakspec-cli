@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "leakspec-kk"
-version = "2.7.0"
+version = "3.1.0"
 description = "Zero-dependency 5-layer causal, statistical, and benchmark-contamination auditor: Lopez de Prado post-horizon CPCV & PBO, Westfall-Young Target-MI & Kramers-Kronig spectral causality, Pigeonhole Multi-Block SimHash64/MinHash-LSH, OASIS SARIF v2.1.0, and Pure-Init Lean 4 proofs."
 readme = "README.md"
 license = {text = "MIT"}
@@ -59,3 +59,7 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

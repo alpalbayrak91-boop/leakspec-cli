@@ -266,7 +266,11 @@ def audit_agentlens_graph(
     Analyzes an LLM agent's Audit Knowledge Graph (arXiv:2611.34380v1) and
     relational authorization joins (BACGUARD, arXiv:2611.10157v1).
     """
-    node_map: Dict[str, AgentNode] = {n.node_id: n for n in nodes}
+    node_map: Dict[str, AgentNode] = {}
+    for n in nodes:
+        if n.node_id in node_map:
+            raise ValueError(f"Duplicate AgentNode node_id detected: {n.node_id!r}")
+        node_map[n.node_id] = n
     adj: Dict[str, List[AgentEdge]] = collections.defaultdict(list)
     for e in edges:
         if e.src not in node_map or e.dst not in node_map:
@@ -330,9 +334,22 @@ def audit_agentlens_graph(
             edge.join_mode == "COMPOSITE_TENANT_ID_FK"
             or dst_node.guard_kind == "COMPOSITE_TENANT_FK_GUARD"
         )
-        if edge.join_mode == "UNSCOPED_ID_FK" and (
+        is_tenant_scoped = (
             src_node.sensitivity == "TENANT_SCOPED" or dst_node.sensitivity == "TENANT_SCOPED"
-        ):
+        )
+        if edge.join_mode == "COMPOSITE_TENANT_ID_FK" and is_tenant_scoped:
+            req_ok = isinstance(edge.requester_tenant, str) and bool(edge.requester_tenant.strip())
+            own_ok = isinstance(edge.owner_tenant, str) and bool(edge.owner_tenant.strip())
+            if not (req_ok and own_ok):
+                bola_violations.append({
+                    "src": edge.src,
+                    "dst": edge.dst,
+                    "join_mode": edge.join_mode,
+                    "requester_tenant": edge.requester_tenant,
+                    "owner_tenant": edge.owner_tenant,
+                    "reason": "COMPOSITE_FK_MISSING_TENANT_CLAIM",
+                })
+        elif edge.join_mode == "UNSCOPED_ID_FK" and is_tenant_scoped:
             if dst_node.guard_kind != "COMPOSITE_TENANT_FK_GUARD":
                 bola_violations.append({
                     "src": edge.src,
@@ -438,11 +455,32 @@ def compute_vendi_and_qvs(
     """
     n = len(kernel_matrix)
     if n == 0:
+        if qualities is not None and len(qualities) != 0:
+            raise ValueError("qualities length must match kernel dimension")
         return {"vs_1": 0.0, "vs_2": 0.0, "qvs_1": 0.0, "qvs_2": 0.0, "mean_quality": 0.0}
-    tr = sum(float(kernel_matrix[i][i]) for i in range(n))
+    clean_k: List[List[float]] = []
+    for i, row in enumerate(kernel_matrix):
+        if len(row) != n:
+            raise ValueError(f"kernel_matrix must be square ({n}x{n}), row {i} has len {len(row)}")
+        c_row: List[float] = []
+        for j, val in enumerate(row):
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError(f"kernel_matrix[{i}][{j}] must be finite real, got {val!r}")
+            fv = float(val)
+            if not math.isfinite(fv):
+                raise ValueError(f"kernel_matrix[{i}][{j}] must be finite (no NaN/Inf), got {val!r}")
+            c_row.append(fv)
+        clean_k.append(c_row)
+    for i in range(n):
+        if clean_k[i][i] < -1e-12:
+            raise ValueError(f"kernel_matrix diagonal [{i}][{i}] must be >= 0, got {clean_k[i][i]}")
+        for j in range(i + 1, n):
+            if abs(clean_k[i][j] - clean_k[j][i]) > 1e-9:
+                raise ValueError(f"kernel_matrix must be symmetric at ({i},{j}): {clean_k[i][j]} != {clean_k[j][i]}")
+    tr = sum(clean_k[i][i] for i in range(n))
     if tr <= 1e-15:
         return {"vs_1": 0.0, "vs_2": 0.0, "qvs_1": 0.0, "qvs_2": 0.0, "mean_quality": 0.0}
-    norm_k = [[float(kernel_matrix[i][j]) / tr for j in range(n)] for i in range(n)]
+    norm_k = [[clean_k[i][j] / tr for j in range(n)] for i in range(n)]
     eigs = _jacobi_eigenvalues_spd(norm_k)
     ent_1 = -sum(ev * math.log(ev) for ev in eigs if ev > 1e-15)
     vs_1 = math.exp(ent_1)
@@ -453,7 +491,15 @@ def compute_vendi_and_qvs(
     else:
         if len(qualities) != n:
             raise ValueError("qualities length must match kernel dimension")
-        mean_q = sum(float(q) for q in qualities) / float(n)
+        clean_q: List[float] = []
+        for qi, qv in enumerate(qualities):
+            if isinstance(qv, bool) or not isinstance(qv, (int, float)):
+                raise ValueError(f"qualities[{qi}] must be finite real >= 0, got {qv!r}")
+            fq = float(qv)
+            if not math.isfinite(fq) or fq < 0.0:
+                raise ValueError(f"qualities[{qi}] must be finite real >= 0, got {qv!r}")
+            clean_q.append(fq)
+        mean_q = sum(clean_q) / float(n)
     return {
         "vs_1": round(vs_1, 6),
         "vs_2": round(vs_2, 6),
@@ -506,17 +552,33 @@ def compute_gap_and_leverage_scores(
     Computes Yu et al. (2026, arXiv:2610.20162v2) GapScore and
     Ma et al. (2026, arXiv:2609.32484v1) Ridge Leverage Scores.
     """
+    if isinstance(ridge_lambda, bool) or not isinstance(ridge_lambda, (int, float)) or not math.isfinite(float(ridge_lambda)) or float(ridge_lambda) <= 0.0:
+        raise ValueError(f"ridge_lambda must be finite real > 0, got {ridge_lambda!r}")
     n = len(embeddings)
     if n == 0:
         return {"gap_scores": [], "mean_gap_score": 0.0, "leverage_scores": [], "top_leverage_indices": []}
     dim = len(embeddings[0])
-    q_norm = math.sqrt(max(sum(float(v) * float(v) for v in query_direction), 1e-15))
-    q_unit = [float(v) / q_norm for v in query_direction]
+    if dim == 0 or len(query_direction) != dim:
+        raise ValueError(f"query_direction length ({len(query_direction)}) must match positive embedding dim ({dim})")
+    clean_qdir: List[float] = []
+    for k, qv in enumerate(query_direction):
+        if isinstance(qv, bool) or not isinstance(qv, (int, float)) or not math.isfinite(float(qv)):
+            raise ValueError(f"query_direction[{k}] must be finite real, got {qv!r}")
+        clean_qdir.append(float(qv))
+    q_norm = math.sqrt(max(sum(v * v for v in clean_qdir), 1e-15))
+    q_unit = [v / q_norm for v in clean_qdir]
 
     unit_vecs: List[List[float]] = []
-    for row in embeddings:
-        rn = math.sqrt(max(sum(float(v) * float(v) for v in row), 1e-15))
-        unit_vecs.append([float(v) / rn for v in row])
+    for r_idx, row in enumerate(embeddings):
+        if len(row) != dim:
+            raise ValueError(f"embeddings[{r_idx}] length ({len(row)}) != dim ({dim})")
+        c_row: List[float] = []
+        for c_idx, val in enumerate(row):
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)):
+                raise ValueError(f"embeddings[{r_idx}][{c_idx}] must be finite real, got {val!r}")
+            c_row.append(float(val))
+        rn = math.sqrt(max(sum(v * v for v in c_row), 1e-15))
+        unit_vecs.append([v / rn for v in c_row])
 
     gap_scores: List[float] = []
     for i in range(n):
@@ -992,7 +1054,7 @@ def build_sarif_crelt_agentlens_report(
     leaf_hashes: List[bytes] = []
     for f in findings:
         rid = str(f.get("rule_id", "LS-TIME-009"))
-        ridx = _EXTENDED_RULE_INDEX.get(rid, 0)
+        ridx = _EXTENDED_RULE_INDEX.get(rid)
         lvl = str(f.get("severity", "error"))
         if lvl not in ("error", "warning", "note"):
             lvl = "error"
@@ -1001,7 +1063,6 @@ def build_sarif_crelt_agentlens_report(
         fp_hex = hashlib.sha256(f"{rid}|{artifact_uri}|{msg}".encode("utf-8")).hexdigest()[:32]
         entry: Dict[str, object] = {
             "ruleId": rid,
-            "ruleIndex": ridx,
             "level": lvl,
             "message": {"text": msg},
             "locations": [
@@ -1015,6 +1076,8 @@ def build_sarif_crelt_agentlens_report(
             "partialFingerprints": {"primaryLocationLineHash": fp_hex},
             "properties": props,
         }
+        if ridx is not None:
+            entry["ruleIndex"] = ridx
         results.append(entry)
         leaf_hashes.append(canonical_jcs_bytes(entry))
 
@@ -1035,7 +1098,7 @@ def build_sarif_crelt_agentlens_report(
                 "tool": {
                     "driver": {
                         "name": "LeakSpec-CLI Layer 6 CRELT + AgentLens + Vendi Auditor",
-                        "version": "2.7.0",
+                        "version": "3.1.0",
                         "informationUri": _REPO_URI,
                         "rules": list(SARIF_EXTENDED_V28_TAXONOMY),
                     }
@@ -1060,6 +1123,8 @@ def run_crelt_agentlens_vendi_audit(
     audit in 'clean' or 'adversarial' mode and seals the output with RFC 6962 Merkle
     and Pure-AST 6-Ring Supermodular Gate certification.
     """
+    if isinstance(min_qvs2, bool) or not isinstance(min_qvs2, (int, float)) or not math.isfinite(float(min_qvs2)) or float(min_qvs2) < 0.0:
+        raise ValueError(f"min_qvs2 must be a finite real >= 0.0, got {min_qvs2!r}")
     secrets = [
         ("sec_01", "alpha vault master token 8841"),
         ("sec_02", "bravo settlement wire routing key"),

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import operator
 from typing import Dict, List, Mapping, Sequence, Tuple
 
 
@@ -287,15 +288,17 @@ def causal_ols_residual(u: Sequence[float], v: Sequence[float], causal_lags: int
     start = causal_lags
     if n <= start + k_dim + 4:
         return list(v), [0.0] * k_dim
+    mul = operator.mul
+    v_slice = v[start:n]
+    u_slices = [u[start - i : n - i] for i in range(k_dim)]
+    xty = [sum(map(mul, u_slices[i], v_slice)) for i in range(k_dim)]
     xtx = [[0.0] * k_dim for _ in range(k_dim)]
-    xty = [0.0] * k_dim
-    for t in range(start, n):
-        vt = v[t]
-        for i in range(k_dim):
-            ui = u[t - i]
-            xty[i] += ui * vt
-            for j in range(i, k_dim):
-                xtx[i][j] += ui * u[t - j]
+    for d_lag in range(k_dim):
+        s = sum(map(mul, u_slices[0], u_slices[d_lag]))
+        xtx[0][d_lag] = s
+        for i in range(1, k_dim - d_lag):
+            s += u[start - i] * u[start - i - d_lag] - u[n - i] * u[n - i - d_lag]
+            xtx[i][i + d_lag] = s
     for i in range(k_dim):
         for j in range(i):
             xtx[i][j] = xtx[j][i]
@@ -546,6 +549,11 @@ def mv_kk_joint_audit(
     names = list(features_clean.keys())
     d = len(names)
     n = len(target_clean)
+    for fname in names:
+        if len(features_clean[fname]) != n:
+            raise ValueError(
+                f"Feature '{fname}' length ({len(features_clean[fname])}) must match target length ({n})"
+            )
     burn = ar_p + causal_lags + 2
     start = burn + ar_p
     if d == 0 or n <= start + acausal_lags + d + 8:

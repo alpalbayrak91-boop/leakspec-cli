@@ -365,6 +365,56 @@ def audit_feature_store(
     joint_only_detection = mv_triggered and (len(leaked_features) == 0)
     store_leaked = bool(leaked_features) or mv_triggered
 
+    min_required_samples = max(ar_p + causal_lags + acausal_lags + 2, 24)
+    coverage_findings: List[Dict[str, object]] = []
+    if len(active_features) == 0:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "ZERO_ACTIVE_FEATURES",
+            "d_total_features": len(features),
+            "d_skipped_features": len(skipped_features),
+            "detail": (
+                f"Zero active features audited (d_total={len(features)}, "
+                f"d_skipped={len(skipped_features)}): fail-closed coverage gate "
+                f"prevents silent CAUSAL_CLEAN bypass."
+            ),
+        })
+    if len(target) < min_required_samples:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "INSUFFICIENT_SAMPLES",
+            "n_samples": len(target),
+            "min_required_samples": min_required_samples,
+            "detail": (
+                f"Insufficient sample count (n_samples={len(target)} < "
+                f"min_required={min_required_samples}): causal lag regression "
+                f"lacks statistical power and fails closed."
+            ),
+        })
+    if _std(target) < 1e-12:
+        coverage_findings.append({
+            "rule_id": "LS-DATA-001",
+            "severity": "error",
+            "reason": "CONSTANT_ZERO_VARIANCE_TARGET",
+            "n_samples": len(target),
+            "detail": (
+                "Degenerate constant target series (std < 1e-12): "
+                "causal identifiability fails closed."
+            ),
+        })
+
+    if store_leaked:
+        store_verdict = "LEAK_DETECTED"
+        exit_code_recommended = 2
+    elif coverage_findings:
+        store_verdict = "INSUFFICIENT_DATA"
+        exit_code_recommended = 3
+    else:
+        store_verdict = "CAUSAL_CLEAN"
+        exit_code_recommended = 0
+
     report: Dict[str, object] = {
         "schema_version": "kk-causalspec-v2.0",
         "source": source_label,
@@ -373,8 +423,9 @@ def audit_feature_store(
         "d_active_features": len(active_features),
         "d_skipped_features": len(skipped_features),
         "alpha_store_fwer": alpha,
-        "store_verdict": "LEAK_DETECTED" if store_leaked else "CAUSAL_CLEAN",
-        "exit_code_recommended": 2 if store_leaked else 0,
+        "store_verdict": store_verdict,
+        "exit_code_recommended": exit_code_recommended,
+        "coverage_findings": coverage_findings,
         "leaked_feature_count": len(leaked_features),
         "leaked_features": leaked_features,
         "joint_only_stealth_leak": joint_only_detection,
@@ -479,9 +530,39 @@ def audit_csv_file(
 
 def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
     """Builds a GitHub Code Scanning compliant SARIF 2.1.0 document from a store audit report."""
+    from . import __version__
     source_uri = str(audit_report.get("source", "feature_store.csv"))
     repo_uri = "https://github.com/alpalbayrak91-boop/leakspec-cli"
     results: List[Dict[str, object]] = []
+
+    for cf in audit_report.get("coverage_findings", []):
+        msg_c = str(cf.get("detail", "Insufficient data coverage for causal audit."))
+        reason_c = str(cf.get("reason", "COVERAGE_FAIL_CLOSED"))
+        fp_c = hashlib.sha256(
+            f"LS-DATA-001|{source_uri}|reason={reason_c}|{msg_c}".encode("utf-8")
+        ).hexdigest()[:32]
+        results.append({
+            "ruleId": "LS-DATA-001",
+            "ruleIndex": 3,
+            "level": "error",
+            "message": {"text": msg_c},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source_uri},
+                        "region": {"startLine": 1},
+                    }
+                }
+            ],
+            "partialFingerprints": {
+                "primaryLocationLineHash": fp_c,
+            },
+            "properties": {
+                "reason": reason_c,
+                "n_samples": audit_report.get("n_samples"),
+                "d_active_features": audit_report.get("d_active_features"),
+            },
+        })
 
     for tf in audit_report.get("temporal_findings", []):
         msg_t = str(tf.get("detail", "Point-in-time timestamp monotonicity violation."))
@@ -591,7 +672,7 @@ def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
                 "tool": {
                     "driver": {
                         "name": "LeakSpec KK-CAUSALSPEC",
-                        "version": "2.8.0",
+                        "version": __version__,
                         "informationUri": repo_uri,
                         "rules": [
                             {
@@ -613,6 +694,13 @@ def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
                                 "helpUri": f"{repo_uri}#ls-time-001",
                                 "shortDescription": {
                                     "text": "Timestamp ordering inversion or point-in-time availability leak"
+                                },
+                            },
+                            {
+                                "id": "LS-DATA-001",
+                                "helpUri": f"{repo_uri}#ls-data-001",
+                                "shortDescription": {
+                                    "text": "Fail-closed coverage gate: zero active features, degenerate target, or insufficient sample length"
                                 },
                             },
                         ],
