@@ -39,18 +39,44 @@ def _parse_float(raw: str | None) -> float | None:
     return val if math.isfinite(val) else None
 
 
-def _time_sort_key(raw: str | None) -> Tuple[int, float, str]:
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _parse_iso8601_utc_parts(s: str) -> Tuple[int, int] | None:
+    """Parse ISO-8601 date/datetime (Z, +/-HH:MM, fractional seconds) into exact UTC (epoch_sec, microsec)."""
+    if not s or ("-" not in s and "T" not in s and "t" not in s):
+        return None
+    cand = s[:-1] + "+00:00" if s.endswith(("Z", "z")) else s
+    try:
+        dt = datetime.fromisoformat(cand)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    delta = dt - _EPOCH_UTC
+    total_sec = delta.days * 86400 + delta.seconds
+    return (total_sec, delta.microseconds)
+
+
+def _time_sort_key(raw: str | None) -> Tuple[int, float, int, str]:
     """
-    Typed timestamp comparator (closes LS27-D3b):
+    Typed timestamp comparator (closes LS27-D3b & LS29-D2):
       - Finite numeric epoch/bar strings ('0', '2', '10', '1700000000.5') compare
-        numerically as (0, float_val, '') so '2' < '10'.
-      - ISO-8601 / lexical timestamps compare as (1, 0.0, stripped_str).
+        numerically as (0, float_val, 0, '') so '2' < '10'.
+      - ISO-8601 timestamps (with Z, +/-HH:MM offsets, fractional seconds) normalize
+        to exact UTC (1, epoch_sec, microsec, '') preventing tz inversion & .500Z FP.
+      - Non-ISO lexical strings fall back to (2, 0.0, 0, stripped_str).
     """
     s = (raw or "").strip()
     num = _parse_float(s)
     if num is not None:
-        return (0, num, "")
-    return (1, 0.0, s)
+        return (0, num, 0, "")
+    iso_parts = _parse_iso8601_utc_parts(s)
+    if iso_parts is not None:
+        return (1, float(iso_parts[0]), iso_parts[1], "")
+    return (2, 0.0, 0, s)
 
 
 def load_feature_store_csv(
@@ -66,7 +92,7 @@ def load_feature_store_csv(
       - Drops rows with non-finite/missing numeric values and logs exact drop count.
       - Auto-discovers numeric feature columns when feature_cols is omitted.
     """
-    with open(csv_path, "r", encoding="utf-8", newline="") as f:
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError(f"CSV file has no header: {csv_path}")
@@ -93,7 +119,7 @@ def load_feature_store_csv(
     if time_col:
         if sort_by_time:
             raw_rows.sort(key=lambda r: _time_sort_key(r.get(time_col)))
-        prev_key: Tuple[int, float, str] | None = None
+        prev_key: Tuple[int, float, int, str] | None = None
         for r in raw_rows:
             cur_key = _time_sort_key(r.get(time_col))
             if prev_key is not None and cur_key < prev_key:
