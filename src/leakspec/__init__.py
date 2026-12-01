@@ -1,4 +1,4 @@
-"""LeakSpec (v3.1.0) - Multi-Layer Temporal Leakage, CPCV Embargo, Contamination, CRELT/AgentLens & Lean 4 Auditor."""
+"""LeakSpec (v3.1.0) - Multi-Layer Temporal Leakage, CPCV Embargo, Contamination, CRELT/AgentLens, Secret Scanning & Lean 4 Auditor."""
 
 from .contamination_lsh import (
     ContaminationIndex,
@@ -49,6 +49,14 @@ from .crelt_agentlens_vendi import (
     run_crelt_agentlens_vendi_audit,
     synthesize_mitigation_ast_portfolio,
 )
+from .pattern_guard import (
+    SECRET_RULES,
+    build_secret_sarif_report,
+    redact_secret,
+    scan_path_for_secrets,
+    scan_text_for_secrets,
+    shannon_entropy,
+)
 from .sarif_taxonomy import (
     EMPTY_RFC6962_MERKLE_ROOT,
     OASIS_SARIF_210_SCHEMA_URI,
@@ -90,6 +98,7 @@ __all__ = [
     "RecordFingerprint",
     "SARIF_EXTENDED_V28_TAXONOMY",
     "SARIF_RULE_TAXONOMY",
+    "SECRET_RULES",
     "__version__",
     "audit_against_contamination_index",
     "audit_agentlens_graph",
@@ -105,6 +114,7 @@ __all__ = [
     "build_sarif_210_report",
     "build_sarif_crelt_agentlens_report",
     "build_sarif_report",
+    "build_secret_sarif_report",
     "canonical_jcs_bytes",
     "canonical_jcs_dumps",
     "canonicalize_text",
@@ -134,11 +144,15 @@ __all__ = [
     "mv_kk_joint_audit",
     "normalized_mutual_information",
     "reconstruct_cpcv_paths",
+    "redact_secret",
     "rfc6962_leaf_hash",
     "rfc6962_merkle_root_hex",
     "rfc6962_node_hash",
     "run_crelt_agentlens_vendi_audit",
     "run_five_layer_audit",
+    "scan_path_for_secrets",
+    "scan_text_for_secrets",
+    "shannon_entropy",
     "simhash64",
     "synthesize_mitigation_ast_portfolio",
     "verify_causal_mask_matrix",

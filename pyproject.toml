@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "leakspec-kk"
 version = "3.1.0"
-description = "Zero-dependency 5-layer causal, statistical, and benchmark-contamination auditor: Lopez de Prado post-horizon CPCV & PBO, Westfall-Young Target-MI & Kramers-Kronig spectral causality, Pigeonhole Multi-Block SimHash64/MinHash-LSH, OASIS SARIF v2.1.0, and Pure-Init Lean 4 proofs."
+description = "Zero-dependency 5-layer causal, statistical, secret-pattern, and benchmark-contamination auditor: Lopez de Prado post-horizon CPCV & PBO, Westfall-Young Target-MI & Kramers-Kronig spectral causality, Pigeonhole Multi-Block SimHash64/MinHash-LSH, OASIS SARIF v2.1.0, and Pure-Init Lean 4 proofs."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -15,6 +15,7 @@ authors = [
 keywords = [
   "lookahead-bias",
   "data-leakage",
+  "secret-scanning",
   "combinatorial-purged-cross-validation",
   "backtest-overfitting",
   "kramers-kronig",
@@ -53,6 +54,7 @@ Security = "https://github.com/alpalbayrak91-boop/leakspec-cli/security/advisori
 
 [project.scripts]
 leakspec = "leakspec.cli:main"
+leakspec-cli = "leakspec.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

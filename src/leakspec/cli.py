@@ -3,7 +3,8 @@
 LeakSpec CLI (v3.1.0) - Multi-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
 Westfall-Young Target-MI / Kramers-Kronig Spectral Causality, Pigeonhole Multi-Block
 SimHash64 & MinHash-LSH Contamination, CRELT + AgentLens/BACGUARD + AST Vendi
-Auditor (LS-TIME-001..011), and Pure-Init Lean 4 Formal Auditor.
+Auditor (LS-TIME-001..011), Secret Pattern Scanner (LS-SEC-001..006),
+and Pure-Init Lean 4 Formal Auditor.
 """
 
 from __future__ import annotations
@@ -25,6 +26,10 @@ from .cpcv_embargo import (
     generate_cpcv_splits,
 )
 from .crelt_agentlens_vendi import run_crelt_agentlens_vendi_audit
+from .pattern_guard import (
+    build_secret_sarif_report,
+    scan_path_for_secrets,
+)
 from .sarif_taxonomy import (
     emit_lean4_causal_mask_theorem,
     run_five_layer_audit,
@@ -113,6 +118,17 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         _write_canonical_json(args.json_out, report)
     if args.sarif_out:
         sarif = build_sarif_report(report)
+        _write_canonical_json(args.sarif_out, sarif)
+    sys.stdout.write(_format_canonical_json(report))
+    return int(report["exit_code_recommended"])
+
+
+def _cmd_scan_secrets(args: argparse.Namespace) -> int:
+    report = scan_path_for_secrets(args.path, max_file_bytes=args.max_bytes)
+    if args.json_out:
+        _write_canonical_json(args.json_out, report)
+    if args.sarif_out:
+        sarif = build_secret_sarif_report(report)
         _write_canonical_json(args.sarif_out, sarif)
     sys.stdout.write(_format_canonical_json(report))
     return int(report["exit_code_recommended"])
@@ -302,7 +318,7 @@ def _cmd_init_ci(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="leakspec",
-        description="LeakSpec CLI v3.1.0 - Multi-Layer Temporal Leakage, CPCV, Contamination, CRELT/AgentLens & Formal Auditor",
+        description="LeakSpec CLI v3.1.0 - Multi-Layer Temporal Leakage, CPCV, Contamination, Secret Pattern & Formal Auditor",
     )
     parser.add_argument("--version", action="version", version="leakspec 3.1.0")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -322,6 +338,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--json-out", default=None, help="Path to write canonical SHA-256 JSON receipt")
     p_scan.add_argument("--sarif-out", default=None, help="Path to write SARIF 2.1.0 annotations")
     p_scan.set_defaults(func=_cmd_scan)
+
+    p_sec = sub.add_parser(
+        "scan-secrets",
+        help="Scan a text file or directory for accidental secret/credential patterns (LS-SEC-001..006)",
+    )
+    p_sec.add_argument("--path", required=True, help="Target file or directory path to scan")
+    p_sec.add_argument("--max-bytes", type=int, default=1_048_576, help="Maximum file size in bytes to scan")
+    p_sec.add_argument("--json-out", default=None, help="Path to write canonical SHA-256 JSON receipt")
+    p_sec.add_argument("--sarif-out", default=None, help="Path to write OASIS SARIF 2.1.0 annotations")
+    p_sec.set_defaults(func=_cmd_scan_secrets)
 
     p_bench = sub.add_parser("benchmark", help="Run synthetic d=10 CSV verification suite")
     p_bench.add_argument("--n-rows", type=int, default=2000, help="Rows per synthetic CSV")
