@@ -1,0 +1,7 @@
+{
+  "service": "leakspec-synthetic-fixture",
+  "api_key": "ls_json_synth_Key0123456789AbCdEfGh",
+  "access_token": "tok_json_synth_9xK2mP7qR4vT8wZ1bN5c",
+  "client_secret": "cs_json_synth_8kL4mN9pQ2rS6tU1vW5xY",
+  "database_url": "postgresql://demo_user:SynthPass987@localhost:5432/leakspec_demo"
+}

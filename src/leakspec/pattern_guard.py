@@ -3,13 +3,14 @@
 Zero-dependency Pattern & Credential Leakage Scanner for LeakSpec CLI.
 
 Scans text files or directories for accidental credential exposure using
-deterministic pattern rules (LS-SEC-001..006) plus Shannon entropy
-validation, redacting matched values in JSON and OASIS SARIF v2.1.0
-audit receipts.
+deterministic pattern rules (LS-SEC-001..008) plus Shannon entropy
+validation, comment-anchored inline ignore suppression, glob exclusions,
+severity filtering, value redaction, and OASIS SARIF v2.1.0 audit receipts.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import math
@@ -23,6 +24,9 @@ SARIF_SCHEMA_URI = (
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/"
     "sarif-schema-2.1.0.json"
 )
+
+SEVERITY_RANK: Mapping[str, int] = {"warning": 1, "error": 2}
+_RE_INLINE_IGNORE = re.compile(r"(?i)(?:#|//)\s*leakspec" + r":ignore\b")
 
 SKIP_DIRS = frozenset(
     {
@@ -95,6 +99,18 @@ SECRET_RULES: Tuple[Dict[str, str], ...] = (
         "severity": "error",
         "description": "Detected database connection URI containing embedded user and pass",
     },
+    {
+        "id": "LS-SEC-007",
+        "name": "Slack Workspace Token",
+        "severity": "error",
+        "description": "Detected Slack bot, user, or app token prefix pattern",
+    },
+    {
+        "id": "LS-SEC-008",
+        "name": "Provider API Key Prefix",
+        "severity": "error",
+        "description": "Detected cloud or AI provider API key prefix pattern",
+    },
 )
 
 _AWS_PFX = "AK" + "IA"
@@ -102,6 +118,9 @@ _GH_PFX = "gh" + "[pousr]_"
 _GH_PAT_PFX = "github" + "_pat_"
 _PEM_HEAD = "-" * 5 + "BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE " + "KEY" + "-" * 5
 _JWT_PFX = "ey" + "J"
+_SLACK_PFX = "xox" + "[baprs]-"
+_SK_PFX = "sk" + "-"
+_GAPI_PFX = "AI" + "za"
 
 _RE_AWS_KEY = re.compile(rf"\b({_AWS_PFX}[0-9A-Z]{{16}})\b")
 _RE_GITHUB_TOKEN = re.compile(
@@ -114,9 +133,13 @@ _RE_JWT = re.compile(
 _RE_DB_URI = re.compile(
     r"\b((?:postgres|postgresql|mysql|mongodb|redis)://[^:\s/'\"]+:[^@\s/'\"]+@[^\s'\"]+)"
 )
+_RE_SLACK_TOKEN = re.compile(rf"\b({_SLACK_PFX}[0-9A-Za-z-]{{10,}})\b")
+_RE_PROVIDER_API_KEY = re.compile(
+    rf"\b({_SK_PFX}[A-Za-z0-9_-]{{20,}}|{_GAPI_PFX}[0-9A-Za-z_-]{{35}})\b"
+)
 _RE_GENERIC_ASSIGN = re.compile(
-    r"(?i)\b(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|"
-    r"auth[_-]?token|private[_-]?token|password|passwd|db[_-]?pass(?:word)?)"
+    r"(?i)(?:^|[\s,{\[\"'])(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?token|"
+    r"auth[_-]?token|private[_-]?token|password|passwd|db[_-]?pass(?:word)?)[\"']?"
     r"\s*[:=]\s*['\"]?([A-Za-z0-9_\-./+=]{12,})['\"]?"
 )
 
@@ -155,23 +178,37 @@ def _is_binary_bytes(sample: bytes) -> bool:
     return b"\x00" in sample
 
 
-def scan_text_for_secrets(text: str, *, file_label: str = "<memory>") -> List[Dict[str, object]]:
-    """Scan UTF-8 text line by line and return deterministic, redacted findings."""
+def _scan_text_internal(
+    text: str,
+    *,
+    file_label: str = "<memory>",
+    min_severity: str = "warning",
+) -> Tuple[List[Dict[str, object]], int]:
+    if min_severity not in SEVERITY_RANK:
+        raise ValueError(f"min_severity must be one of {sorted(SEVERITY_RANK)}, got {min_severity!r}")
+    min_rank = SEVERITY_RANK[min_severity]
+
     findings: List[Dict[str, object]] = []
     seen_keys: set[Tuple[str, int, int, str]] = set()
+    suppressed_lines = 0
+
+    direct_specs: Sequence[Tuple[str, str, str, re.Pattern[str]]] = (
+        ("LS-SEC-001", "Cloud Access Key ID", "error", _RE_AWS_KEY),
+        ("LS-SEC-002", "VCS Personal Access Token", "error", _RE_GITHUB_TOKEN),
+        ("LS-SEC-004", "PEM Private Key Header", "error", _RE_PEM_PRIVATE_KEY),
+        ("LS-SEC-005", "JSON Web Token (JWT)", "warning", _RE_JWT),
+        ("LS-SEC-006", "Database URI Embedded Credentials", "error", _RE_DB_URI),
+        ("LS-SEC-007", "Slack Workspace Token", "error", _RE_SLACK_TOKEN),
+        ("LS-SEC-008", "Provider API Key Prefix", "error", _RE_PROVIDER_API_KEY),
+    )
 
     for line_no, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-
-        direct_specs: Sequence[Tuple[str, str, str, re.Pattern[str]]] = (
-            ("LS-SEC-001", "Cloud Access Key ID", "error", _RE_AWS_KEY),
-            ("LS-SEC-002", "VCS Personal Access Token", "error", _RE_GITHUB_TOKEN),
-            ("LS-SEC-004", "PEM Private Key Header", "error", _RE_PEM_PRIVATE_KEY),
-            ("LS-SEC-005", "JSON Web Token (JWT)", "warning", _RE_JWT),
-            ("LS-SEC-006", "Database URI Embedded Credentials", "error", _RE_DB_URI),
-        )
+        if _RE_INLINE_IGNORE.search(line):
+            suppressed_lines += 1
+            continue
 
         matched_spans: List[Tuple[int, int]] = []
         for rule_id, rule_name, severity, pattern in direct_specs:
@@ -179,6 +216,8 @@ def scan_text_for_secrets(text: str, *, file_label: str = "<memory>") -> List[Di
                 val = m.group(1)
                 col = m.start(1) + 1
                 matched_spans.append((m.start(1), m.end(1)))
+                if SEVERITY_RANK[severity] < min_rank:
+                    continue
                 val_sha = hashlib.sha256(val.encode("utf-8")).hexdigest()
                 dedup_key = (rule_id, line_no, col, val_sha)
                 if dedup_key in seen_keys:
@@ -198,37 +237,49 @@ def scan_text_for_secrets(text: str, *, file_label: str = "<memory>") -> List[Di
                     }
                 )
 
-        for m in _RE_GENERIC_ASSIGN.finditer(line):
-            val = m.group(1)
-            start, end = m.start(1), m.end(1)
-            if any(not (end <= s or start >= e) for s, e in matched_spans):
-                continue
-            if _is_placeholder(val):
-                continue
-            ent = shannon_entropy(val)
-            if ent < 2.6:
-                continue
-            col = start + 1
-            val_sha = hashlib.sha256(val.encode("utf-8")).hexdigest()
-            dedup_key = ("LS-SEC-003", line_no, col, val_sha)
-            if dedup_key in seen_keys:
-                continue
-            seen_keys.add(dedup_key)
-            findings.append(
-                {
-                    "column": col,
-                    "entropy_bits": round(ent, 4),
-                    "file": file_label,
-                    "line": line_no,
-                    "match_sha256": val_sha,
-                    "redacted_match": redact_secret(val),
-                    "rule_id": "LS-SEC-003",
-                    "rule_name": "Generic High-Entropy Assignment",
-                    "severity": "error",
-                }
-            )
+        if SEVERITY_RANK["error"] >= min_rank:
+            for m in _RE_GENERIC_ASSIGN.finditer(line):
+                val = m.group(1)
+                start, end = m.start(1), m.end(1)
+                if any(not (end <= s or start >= e) for s, e in matched_spans):
+                    continue
+                if _is_placeholder(val):
+                    continue
+                ent = shannon_entropy(val)
+                if ent < 2.6:
+                    continue
+                col = start + 1
+                val_sha = hashlib.sha256(val.encode("utf-8")).hexdigest()
+                dedup_key = ("LS-SEC-003", line_no, col, val_sha)
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+                findings.append(
+                    {
+                        "column": col,
+                        "entropy_bits": round(ent, 4),
+                        "file": file_label,
+                        "line": line_no,
+                        "match_sha256": val_sha,
+                        "redacted_match": redact_secret(val),
+                        "rule_id": "LS-SEC-003",
+                        "rule_name": "Generic High-Entropy Assignment",
+                        "severity": "error",
+                    }
+                )
 
     findings.sort(key=lambda r: (str(r["file"]), int(r["line"]), int(r["column"]), str(r["rule_id"])))
+    return findings, suppressed_lines
+
+
+def scan_text_for_secrets(
+    text: str,
+    *,
+    file_label: str = "<memory>",
+    min_severity: str = "warning",
+) -> List[Dict[str, object]]:
+    """Scan UTF-8 text line by line and return deterministic, redacted findings."""
+    findings, _ = _scan_text_internal(text, file_label=file_label, min_severity=min_severity)
     return findings
 
 
@@ -246,24 +297,43 @@ def _iter_target_files(target: Path) -> List[Path]:
     return files
 
 
+def _matches_exclude(rel_label: str, filename: str, exclude_globs: Sequence[str]) -> bool:
+    for pat in exclude_globs:
+        if fnmatch.fnmatch(rel_label, pat) or fnmatch.fnmatch(filename, pat):
+            return True
+    return False
+
+
 def scan_path_for_secrets(
     target_path: str | os.PathLike[str],
     *,
     max_file_bytes: int = 1_048_576,
+    exclude_globs: Sequence[str] = (),
+    min_severity: str = "warning",
 ) -> Dict[str, object]:
     """Scan a file or directory for accidental secret leaks and emit a canonical JSON receipt."""
     if max_file_bytes <= 0:
         raise ValueError(f"max_file_bytes must be > 0, got {max_file_bytes}")
+    if min_severity not in SEVERITY_RANK:
+        raise ValueError(f"min_severity must be one of {sorted(SEVERITY_RANK)}, got {min_severity!r}")
+
     target = Path(target_path)
     files = _iter_target_files(target)
     base_dir = target.parent if target.is_file() else target
+    norm_excludes = tuple(str(g) for g in exclude_globs if str(g).strip())
 
     findings: List[Dict[str, object]] = []
     files_scanned = 0
     files_skipped_binary = 0
     files_skipped_large = 0
+    files_skipped_excluded = 0
+    suppressed_lines_count = 0
 
     for fp in files:
+        rel_label = fp.relative_to(base_dir).as_posix()
+        if norm_excludes and _matches_exclude(rel_label, fp.name, norm_excludes):
+            files_skipped_excluded += 1
+            continue
         try:
             size = fp.stat().st_size
         except OSError:
@@ -276,22 +346,29 @@ def scan_path_for_secrets(
             files_skipped_binary += 1
             continue
         text = raw.decode("utf-8", errors="replace")
-        rel_label = fp.relative_to(base_dir).as_posix()
         files_scanned += 1
-        findings.extend(scan_text_for_secrets(text, file_label=rel_label))
+        file_findings, suppressed = _scan_text_internal(
+            text, file_label=rel_label, min_severity=min_severity
+        )
+        findings.extend(file_findings)
+        suppressed_lines_count += suppressed
 
     findings.sort(key=lambda r: (str(r["file"]), int(r["line"]), int(r["column"]), str(r["rule_id"])))
     verdict = "SECRET_LEAK_DETECTED" if findings else "SECRET_CLEAN"
     exit_code = 2 if findings else 0
 
     report: Dict[str, object] = {
+        "exclude_globs": list(norm_excludes),
         "exit_code_recommended": exit_code,
         "files_scanned": files_scanned,
         "files_skipped_binary": files_skipped_binary,
+        "files_skipped_excluded": files_skipped_excluded,
         "files_skipped_large": files_skipped_large,
         "findings": findings,
         "findings_count": len(findings),
-        "schema_version": "leakspec-secret-scan-v1.0",
+        "min_severity": min_severity,
+        "schema_version": "leakspec-secret-scan-v1.1",
+        "suppressed_lines_count": suppressed_lines_count,
         "target_path": str(target_path),
         "verdict": verdict,
     }
@@ -354,7 +431,9 @@ def build_secret_sarif_report(scan_report: Mapping[str, object]) -> Dict[str, ob
             {
                 "properties": {
                     "findings_count": scan_report.get("findings_count", 0),
+                    "min_severity": scan_report.get("min_severity", "warning"),
                     "receipt_sha256": scan_report.get("receipt_sha256", ""),
+                    "suppressed_lines_count": scan_report.get("suppressed_lines_count", 0),
                     "verdict": scan_report.get("verdict", "SECRET_CLEAN"),
                 },
                 "results": results,

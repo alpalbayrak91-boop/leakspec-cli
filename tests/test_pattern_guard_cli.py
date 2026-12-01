@@ -16,6 +16,9 @@ SRC_DIR = str(REPO_ROOT / "src")
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
 BENIGN_FIXTURE = FIXTURES_DIR / "benign_sample.env"
 LEAK_FIXTURE = FIXTURES_DIR / "synthetic_leak_sample.env"
+BENIGN_JSON_FIXTURE = FIXTURES_DIR / "benign_config.json"
+LEAK_JSON_FIXTURE = FIXTURES_DIR / "synthetic_config_leak.json"
+SUPPRESSED_FIXTURE = FIXTURES_DIR / "inline_suppressed_sample.env"
 
 
 def _run_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -41,6 +44,8 @@ class TestPatternGuardCLI(unittest.TestCase):
         p_sub = _run_cli(["leakspec", "scan-secrets", "--help"])
         self.assertEqual(p_sub.returncode, 0, msg=p_sub.stderr)
         self.assertIn("--path", p_sub.stdout)
+        self.assertIn("--exclude", p_sub.stdout)
+        self.assertIn("--min-severity", p_sub.stdout)
         self.assertIn("--sarif-out", p_sub.stdout)
 
     def test_benign_fixture_scans_clean_exit_0(self) -> None:
@@ -95,7 +100,36 @@ class TestPatternGuardCLI(unittest.TestCase):
             sarif = json.loads(s1.read_text(encoding="utf-8"))
             self.assertEqual(len(sarif["runs"][0]["results"]), rep["findings_count"])
 
-    def test_all_six_rules_and_binary_skip_in_synthetic_dir(self) -> None:
+    def test_benign_json_fixture_clean_exit_0(self) -> None:
+        self.assertTrue(BENIGN_JSON_FIXTURE.is_file(), msg="benign JSON fixture missing")
+        proc = _run_cli(["leakspec", "scan-secrets", "--path", str(BENIGN_JSON_FIXTURE)])
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["verdict"], "SECRET_CLEAN")
+        self.assertEqual(rep["findings_count"], 0)
+
+    def test_synthetic_json_leak_fixture_exit_2_and_redacted(self) -> None:
+        self.assertTrue(LEAK_JSON_FIXTURE.is_file(), msg="synthetic JSON leak fixture missing")
+        proc = _run_cli(["leakspec", "scan-secrets", "--path", str(LEAK_JSON_FIXTURE)])
+        self.assertEqual(proc.returncode, 2, msg=proc.stderr)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["verdict"], "SECRET_LEAK_DETECTED")
+        self.assertGreaterEqual(rep["findings_count"], 4)
+        rule_ids = {f["rule_id"] for f in rep["findings"]}
+        self.assertTrue({"LS-SEC-003", "LS-SEC-006"}.issubset(rule_ids))
+        self.assertNotIn("ls_json_synth_Key0123456789AbCdEfGh", proc.stdout)
+        self.assertNotIn("SynthPass987", proc.stdout)
+
+    def test_inline_ignore_suppression_fixture_exit_0(self) -> None:
+        self.assertTrue(SUPPRESSED_FIXTURE.is_file(), msg="inline suppressed fixture missing")
+        proc = _run_cli(["leakspec", "scan-secrets", "--path", str(SUPPRESSED_FIXTURE)])
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["verdict"], "SECRET_CLEAN")
+        self.assertEqual(rep["findings_count"], 0)
+        self.assertEqual(rep["suppressed_lines_count"], 1)
+
+    def test_all_eight_rules_and_binary_skip_in_synthetic_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             (tmp / "clean.txt").write_text("APP=demo\nAPI_KEY=placeholder\n", encoding="utf-8")
@@ -107,6 +141,8 @@ class TestPatternGuardCLI(unittest.TestCase):
                 "-" * 5 + "BEGIN RSA PRIVATE " + "KEY" + "-" * 5,
                 "JWT=" + "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiJzeW50aCJ9.SynthSig9xK2mP7q",
                 "DB=" + "postgresql://" + "demo_u" + ":" + "SynthPass987" + "@localhost:5432/app",
+                "SLACK=" + "xox" + "b-0000000000-0000000000-SyntheticDirTok01",
+                "PROV=" + "sk" + "-SynthDirApiKey0123456789AbCdEf",
             ]
             (tmp / "synthetic_all_rules.txt").write_text("\n".join(synthetic_lines) + "\n", encoding="utf-8")
 
@@ -118,8 +154,55 @@ class TestPatternGuardCLI(unittest.TestCase):
             rule_ids = {f["rule_id"] for f in rep["findings"]}
             self.assertEqual(
                 rule_ids,
-                {"LS-SEC-001", "LS-SEC-002", "LS-SEC-003", "LS-SEC-004", "LS-SEC-005", "LS-SEC-006"},
+                {
+                    "LS-SEC-001",
+                    "LS-SEC-002",
+                    "LS-SEC-003",
+                    "LS-SEC-004",
+                    "LS-SEC-005",
+                    "LS-SEC-006",
+                    "LS-SEC-007",
+                    "LS-SEC-008",
+                },
             )
+
+    def test_exclude_glob_and_min_severity_filtering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            jwt_line = "JWT=" + "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiJzeW50aCJ9.SynthSig9xK2mP7q\n"
+            (tmp / "jwt_only.txt").write_text(jwt_line, encoding="utf-8")
+            (tmp / "ignored.lock").write_text("API_KEY=ls_synth_lock_7pQ9rS2tU4vW6xY8zA1\n", encoding="utf-8")
+
+            p_warn = _run_cli(["leakspec", "scan-secrets", "--path", str(tmp), "--exclude", "*.lock"])
+            self.assertEqual(p_warn.returncode, 2, msg=p_warn.stderr)
+            rep_warn = json.loads(p_warn.stdout)
+            self.assertEqual(rep_warn["files_skipped_excluded"], 1)
+            self.assertEqual({f["rule_id"] for f in rep_warn["findings"]}, {"LS-SEC-005"})
+
+            p_err = _run_cli(
+                [
+                    "leakspec",
+                    "scan-secrets",
+                    "--path",
+                    str(tmp),
+                    "--exclude",
+                    "*.lock",
+                    "--min-severity",
+                    "error",
+                ]
+            )
+            self.assertEqual(p_err.returncode, 0, msg=p_err.stderr)
+            rep_err = json.loads(p_err.stdout)
+            self.assertEqual(rep_err["verdict"], "SECRET_CLEAN")
+            self.assertEqual(rep_err["findings_count"], 0)
+
+    def test_src_tree_self_scan_clean_exit_0(self) -> None:
+        proc = _run_cli(["leakspec", "scan-secrets", "--path", str(REPO_ROOT / "src" / "leakspec")])
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        rep = json.loads(proc.stdout)
+        self.assertEqual(rep["verdict"], "SECRET_CLEAN")
+        self.assertEqual(rep["findings_count"], 0)
+        self.assertEqual(rep["suppressed_lines_count"], 0)
 
     def test_missing_path_returns_exit_1_without_traceback(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

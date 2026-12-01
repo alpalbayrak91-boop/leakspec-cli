@@ -3,7 +3,7 @@
 LeakSpec CLI (v3.1.0) - Multi-Layer Temporal Leakage, Post-Horizon CPCV Embargo & PBO,
 Westfall-Young Target-MI / Kramers-Kronig Spectral Causality, Pigeonhole Multi-Block
 SimHash64 & MinHash-LSH Contamination, CRELT + AgentLens/BACGUARD + AST Vendi
-Auditor (LS-TIME-001..011), Secret Pattern Scanner (LS-SEC-001..006),
+Auditor (LS-TIME-001..011), Secret Pattern Scanner (LS-SEC-001..008),
 and Pure-Init Lean 4 Formal Auditor.
 """
 
@@ -124,7 +124,12 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
 
 def _cmd_scan_secrets(args: argparse.Namespace) -> int:
-    report = scan_path_for_secrets(args.path, max_file_bytes=args.max_bytes)
+    report = scan_path_for_secrets(
+        args.path,
+        max_file_bytes=args.max_bytes,
+        exclude_globs=args.exclude,
+        min_severity=args.min_severity,
+    )
     if args.json_out:
         _write_canonical_json(args.json_out, report)
     if args.sarif_out:
@@ -341,10 +346,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_sec = sub.add_parser(
         "scan-secrets",
-        help="Scan a text file or directory for accidental secret/credential patterns (LS-SEC-001..006)",
+        help="Scan a text file or directory for accidental secret/credential patterns (LS-SEC-001..008)",
     )
     p_sec.add_argument("--path", required=True, help="Target file or directory path to scan")
     p_sec.add_argument("--max-bytes", type=int, default=1_048_576, help="Maximum file size in bytes to scan")
+    p_sec.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="Glob pattern to exclude (repeatable, e.g. --exclude '*.lock')",
+    )
+    p_sec.add_argument(
+        "--min-severity",
+        choices=["warning", "error"],
+        default="warning",
+        help="Minimum finding severity to report and fail on (warning or error)",
+    )
     p_sec.add_argument("--json-out", default=None, help="Path to write canonical SHA-256 JSON receipt")
     p_sec.add_argument("--sarif-out", default=None, help="Path to write OASIS SARIF 2.1.0 annotations")
     p_sec.set_defaults(func=_cmd_scan_secrets)
