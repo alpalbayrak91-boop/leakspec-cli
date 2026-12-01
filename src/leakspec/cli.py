@@ -9,6 +9,7 @@ Auditor (LS-TIME-001..011), and Pure-Init Lean 4 Formal Auditor.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -82,6 +83,17 @@ jobs:
 """
 
 
+def _format_canonical_json(payload: object) -> str:
+    """Serialize JSON with sorted keys for byte-for-byte deterministic output."""
+    return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+def _write_canonical_json(path: str, payload: object) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_format_canonical_json(payload))
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
     fcols = [c.strip() for c in args.feature_cols.split(",")] if args.feature_cols else None
     report = audit_csv_file(
@@ -98,15 +110,11 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         enable_mv_kk=not args.disable_mv_kk,
     )
     if args.json_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.json_out)), exist_ok=True)
-        with open(args.json_out, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2)
+        _write_canonical_json(args.json_out, report)
     if args.sarif_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.sarif_out)), exist_ok=True)
         sarif = build_sarif_report(report)
-        with open(args.sarif_out, "w", encoding="utf-8") as f:
-            json.dump(sarif, f, indent=2)
-    print(json.dumps(report, indent=2))
+        _write_canonical_json(args.sarif_out, sarif)
+    sys.stdout.write(_format_canonical_json(report))
     return int(report["exit_code_recommended"])
 
 
@@ -150,7 +158,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
                 "store_verdict": rep_clean["store_verdict"],
             },
         }
-        print(json.dumps(out, indent=2))
+        sys.stdout.write(_format_canonical_json(out))
         return 0
 
 
@@ -188,7 +196,7 @@ def _cmd_cpcv_bench(args: argparse.Namespace) -> int:
         "total_embargo_violations": audit_clean["total_embargo_violations"],
         "null_pbo_estimate": pbo_info["pbo"],
     }
-    print(json.dumps(out, indent=2))
+    sys.stdout.write(_format_canonical_json(out))
     return 0 if audit_clean["verdict"] == "CPCV_CLEAN" else 2
 
 
@@ -228,13 +236,9 @@ def _cmd_audit_five_layer(args: argparse.Namespace) -> int:
         min_embargo_bars=3,
     )
     if args.sarif_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.sarif_out)), exist_ok=True)
-        with open(args.sarif_out, "w", encoding="utf-8") as f:
-            json.dump(report["sarif_2_1_0"], f, indent=2)
+        _write_canonical_json(args.sarif_out, report["sarif_2_1_0"])
     if args.json_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.json_out)), exist_ok=True)
-        with open(args.json_out, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2)
+        _write_canonical_json(args.json_out, report)
     summary = {
         "schema_version": report["schema_version"],
         "mode": args.mode,
@@ -245,7 +249,7 @@ def _cmd_audit_five_layer(args: argparse.Namespace) -> int:
         "rfc6962_layers_merkle_root": report["rfc6962_layers_merkle_root"],
         "receipt_sha256": report["sarif_2_1_0"]["runs"][0]["properties"]["receipt_sha256"],
     }
-    print(json.dumps(summary, indent=2))
+    sys.stdout.write(_format_canonical_json(summary))
     return int(report["exit_code"])
 
 
@@ -256,13 +260,9 @@ def _cmd_audit_crelt_agentlens(args: argparse.Namespace) -> int:
         artifact_uri=args.artifact_uri,
     )
     if args.sarif_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.sarif_out)), exist_ok=True)
-        with open(args.sarif_out, "w", encoding="utf-8") as f:
-            json.dump(report["sarif_2_1_0"], f, indent=2)
+        _write_canonical_json(args.sarif_out, report["sarif_2_1_0"])
     if args.json_out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.json_out)), exist_ok=True)
-        with open(args.json_out, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2)
+        _write_canonical_json(args.json_out, report)
     summary = {
         "schema_version": report["schema_version"],
         "mode": report["mode"],
@@ -273,7 +273,7 @@ def _cmd_audit_crelt_agentlens(args: argparse.Namespace) -> int:
         "gate_witness_bps": report["gate_witness_bps"],
         "receipt_sha256": report["receipt_sha256"],
     }
-    print(json.dumps(summary, indent=2))
+    sys.stdout.write(_format_canonical_json(summary))
     return int(report["exit_code"])
 
 
@@ -282,9 +282,9 @@ def _cmd_emit_lean(args: argparse.Namespace) -> int:
     sha = hashlib.sha256(src.encode("utf-8")).hexdigest()
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as f:
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(src)
-        print(json.dumps({"written": args.out, "bytes": len(src), "sha256": sha}, indent=2))
+        sys.stdout.write(_format_canonical_json({"written": args.out, "bytes": len(src), "sha256": sha}))
     else:
         print(src)
     return 0
@@ -293,9 +293,9 @@ def _cmd_emit_lean(args: argparse.Namespace) -> int:
 def _cmd_init_ci(args: argparse.Namespace) -> int:
     out_path = args.out
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(WORKFLOW_TEMPLATE)
-    print(json.dumps({"written": out_path, "bytes": len(WORKFLOW_TEMPLATE)}, indent=2))
+    sys.stdout.write(_format_canonical_json({"written": out_path, "bytes": len(WORKFLOW_TEMPLATE)}))
     return 0
 
 
@@ -373,7 +373,17 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (FileNotFoundError, IsADirectoryError, PermissionError, UnicodeDecodeError, ValueError, csv.Error, OSError) as exc:
+        err_payload = {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "exit_code": 1,
+            "status": "CLI_INPUT_ERROR",
+        }
+        sys.stderr.write(_format_canonical_json(err_payload))
+        return 1
 
 
 if __name__ == "__main__":
