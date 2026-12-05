@@ -4,7 +4,7 @@
     "type": "individual",
     "role": "maintainer",
     "name": "Alp Albayrak",
-    "email": "alpalbayrak91@gmail.com",
+    "email": "alpalbayrak91-boop@users.noreply.github.com",
     "phone": "",
     "description": "Independent researcher and maintainer building open-source temporal leakage, benchmark contamination, and formal Lean 4.36.0 verification tooling.",
     "webpageUrl": {
@@ -42,13 +42,38 @@
   "funding": {
     "channels": [
       {
+        "guid": "github-sponsors-channel",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/alpalbayrak91-boop",
+        "description": "GitHub Sponsors open-source maintenance channel."
+      },
+      {
+        "guid": "aws-oss-credits-channel",
+        "type": "other",
+        "address": "https://github.com/alpalbayrak91-boop/leakspec-cli",
+        "description": "AWS Open Source Promotional Credits & NLnet Open Internet Stack grant allocation."
+      },
+      {
         "guid": "direct-bank-usd",
         "type": "bank",
-        "address": "Contact alpalbayrak91@gmail.com for USD SWIFT/wire details",
-        "description": "Direct USD grant or fellowship bank transfer in owner name."
+        "address": "Contact alpalbayrak91-boop@users.noreply.github.com for USD SWIFT/wire details",
+        "description": "Direct USD grant or fellowship bank transfer in maintainer name."
       }
     ],
     "plans": [
+      {
+        "guid": "arm64-ci-and-formal-audit",
+        "status": "active",
+        "name": "ARM64 Graviton4 Lean 4 CI & Reproducible Benchmark Suite",
+        "description": "12-month continuous verification of Lean 4 (--trust=0) proofs and zero-dependency Python test suites.",
+        "amount": 1000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "aws-oss-credits-channel",
+          "github-sponsors-channel"
+        ]
+      },
       {
         "guid": "floss-fund-leakspec-10k",
         "status": "active",
@@ -58,7 +83,8 @@
         "currency": "USD",
         "frequency": "yearly",
         "channels": [
-          "direct-bank-usd"
+          "direct-bank-usd",
+          "github-sponsors-channel"
         ]
       },
       {
@@ -70,6 +96,7 @@
         "currency": "USD",
         "frequency": "one-time",
         "channels": [
+          "github-sponsors-channel",
           "direct-bank-usd"
         ]
       }
