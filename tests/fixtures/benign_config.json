@@ -1,0 +1,8 @@
+{
+  "service": "leakspec-demo",
+  "environment": "development",
+  "api_key": "your_api_key_here",
+  "auth_token": "placeholder",
+  "retry_limit": 3,
+  "public_endpoint": "https://example.org/health"
+}

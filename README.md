@@ -1,17 +1,17 @@
-# LeakSpec v3.1.0 — 5-Layer Causal, Statistical, Benchmark-Contamination & Lean 4 Leakage Auditor
+# LeakSpec v3.1.0 — 5-Layer Causal, Statistical, Secret-Pattern, Benchmark-Contamination & Lean 4 Leakage Auditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib-blue.svg)](pyproject.toml)
 [![SARIF 2.1.0](https://img.shields.io/badge/OASIS-SARIF%20v2.1.0-informational.svg)](src/leakspec/sarif_taxonomy.py)
 [![Lean 4 Verified](https://img.shields.io/badge/Lean%204.36.0-14%20Theorems%20(--trust%3D0)-purple.svg)](formal/LeakSpecCausalMask.lean)
 
-**LeakSpec (`leakspec-kk` v3.1.0)** is an independent, zero-dependency Pure Python 3.10+ verification suite and CI/CD gate that detects temporal lookahead bias, cross-validation purging/embargo breaches, nonlinear future-target leakage, train-test benchmark contamination, and causal-mask violations across machine learning feature stores, quantitative backtests, and evaluation benchmarks.
+**LeakSpec (`leakspec-kk` v3.1.0)** is an independent, zero-dependency Pure Python 3.10+ verification suite and CI/CD gate that detects temporal lookahead bias, cross-validation purging/embargo breaches, nonlinear future-target leakage, train-test benchmark contamination, accidental secret/credential exposure, and causal-mask violations across machine learning feature stores, quantitative backtests, configuration files, and evaluation benchmarks.
 
-Every audit run executes 100% offline using only the Python standard library (`0.00 USD` software cost, zero third-party runtime dependencies) and emits GitHub Code Scanning **OASIS SARIF v2.1.0** annotations (`LS-TIME-001..008`) sealed with **RFC 8785** JSON Canonicalization Scheme (JCS) and **RFC 6962** domain-separated SHA-256 Merkle digests.
+Every audit run executes 100% offline using only the Python standard library (`0.00 USD` software cost, zero third-party runtime dependencies) and emits GitHub Code Scanning **OASIS SARIF v2.1.0** annotations (`LS-TIME-001..008`, `LS-SEC-001..008`) sealed with **RFC 8785** JSON Canonicalization Scheme (JCS) and **RFC 6962** domain-separated SHA-256 Merkle digests.
 
 ---
 
-## 5-Layer Verification Architecture
+## 5-Layer Verification Architecture + Secret Pattern Guard
 
 | Layer | Module | Mathematical & Algorithmic Guarantee | Rule IDs |
 | :--- | :--- | :--- | :--- |
@@ -20,6 +20,7 @@ Every audit run executes 100% offline using only the Python standard library (`0
 | **Layer 3: Sublinear Benchmark Contamination** | `src/leakspec/contamination_lsh.py` | **Pigeonhole Multi-Block `SimHash64` Indexing** (`k + 1` disjoint bit-slices guaranteeing 100% exact sublinear `O(1)` bucket recall at arbitrary corpus sizes `N > 6,000` without brute-force cutoffs, accelerated via 1024-bit SWAR), **Broder (1997) `MinHash-LSH`**, and decimal-before-punctuation + full Unicode `isalnum()` canonical n-gram containment across code, math, and multilingual datasets. | `LS-TIME-006`, `LS-TIME-007` |
 | **Layer 4: Order-Invariant SARIF v2.1.0 & Merkle Provenance** | `src/leakspec/sarif_taxonomy.py`, `src/leakspec/cli.py` | Order-invariant GitHub Code Scanning `partialFingerprints` (`primaryLocationLineHash` independent of list index), `LS-TIME-001..008` rule taxonomy with `helpUri`, and deterministic **RFC 8785 JCS + RFC 6962 SHA-256** Merkle tree audit receipts. | `LS-TIME-001..008` |
 | **Layer 5: Machine-Checked Pure-Init Lean 4 Proofs** | `formal/LeakSpecCausalMask.lean` | **14 public constructive theorems** (17 total declarations, `10,000 bps` substance score) compiled standalone with `lean --trust=0 -DwarningAsError=true` (`0` warnings, `0` incomplete proofs, `0 Classical.choice` axioms) and replayed via `leanchecker`. | `LS-TIME-008` |
+| **Secret Pattern Guard (`scan-secrets`)** | `src/leakspec/pattern_guard.py` | Zero-dependency deterministic file/directory scanner for accidental credential exposure (cloud keys, VCS tokens, high-entropy assignments, PEM headers, JWTs, DB URIs, Slack tokens, provider API key prefixes) with automatic value redaction, placeholder filtering, comment-anchored `# leakspec:ignore` inline suppression, `--exclude` globs, `--min-severity` filtering, binary skipping, canonical SHA-256 receipts, and OASIS SARIF v2.1.0 output. | `LS-SEC-001..008` |
 
 ---
 
@@ -77,6 +78,9 @@ git clone https://github.com/alpalbayrak91-boop/leakspec-cli.git
 cd leakspec-cli
 python3 -m pip install --no-deps .
 
+# 0. Show CLI help (also available via `leakspec-cli --help` or `python3 -m leakspec --help`)
+leakspec --help
+
 # 1. Audit a time-ordered multivariate feature-store CSV (exits 0 if clean, 2 if leak detected)
 leakspec scan \
   --csv data/feature_store_d10.csv \
@@ -86,23 +90,30 @@ leakspec scan \
   --json-out reports/receipt.json \
   --sarif-out reports/leakspec.sarif
 
-# 2. Run unified 5-layer v3.1.0 pipeline audit (clean or adversarial)
+# 2. Scan files or directories for accidental secret/credential leaks using synthetic fixtures
+leakspec scan-secrets --path tests/fixtures/benign_sample.env
+leakspec scan-secrets --path tests/fixtures/benign_config.json
+leakspec scan-secrets --path tests/fixtures/synthetic_leak_sample.env --sarif-out reports/secrets.sarif
+leakspec scan-secrets --path tests/fixtures/synthetic_config_leak.json --min-severity error
+leakspec scan-secrets --path src/leakspec --exclude "*.lock"
+
+# 3. Run unified 5-layer v3.1.0 pipeline audit (clean or adversarial)
 leakspec audit-v27 --mode clean --n-rows 600
 leakspec audit-v27 --mode adversarial --n-rows 600 --sarif-out reports/v27.sarif
 
-# 3. Verify post-horizon CPCV(6, 2) + PBO combinatorics and synthetic d=10 feature-store suite
+# 4. Verify post-horizon CPCV(6, 2) + PBO combinatorics and synthetic d=10 feature-store suite
 leakspec cpcv-bench --n-samples 240 --n-groups 6 --n-test-groups 2 --horizon 5 --embargo-bars 3
 leakspec benchmark --n-rows 2000
 
-# 4. Emit standalone Pure-Init Lean 4 formal proof module or GitHub Actions SARIF workflow
+# 5. Emit standalone Pure-Init Lean 4 formal proof module or GitHub Actions SARIF workflow
 leakspec emit-lean --out formal/LeakSpecCausalMask.lean
 leakspec init-ci --out .github/workflows/leakspec-feature-gate.yml
 ```
 
 Exit codes:
-- `0`: `CAUSAL_CLEAN` / `ALL_5_LAYERS_CLEAN`
-- `2`: `LEAK_DETECTED` (blocks pull request merge in CI/CD)
-- `1`: CLI usage or malformed input error
+- `0`: `CAUSAL_CLEAN` / `ALL_5_LAYERS_CLEAN` / `SECRET_CLEAN`
+- `2`: `LEAK_DETECTED` / `SECRET_LEAK_DETECTED` (blocks pull request merge in CI/CD)
+- `1`: CLI usage or malformed input error (structured JSON on `stderr`, no traceback)
 
 ---
 
@@ -118,6 +129,7 @@ cd leakspec-cli
 python3 -m venv .venv && . .venv/bin/activate
 python3 -m pip install --upgrade pip
 python3 -m pip install --no-deps .
+python3 -m pytest -q
 python3 -W error::DeprecationWarning -m unittest discover -s tests -p "test_*.py" -v
 python3 bench/ml_leakbench_200/run_leakbench.py
 ```
