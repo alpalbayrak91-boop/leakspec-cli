@@ -1,0 +1,36 @@
+# LeakSpec (leakspec-cli)
+
+> Zero-dependency MIT Python toolkit for multi-layer temporal leakage auditing, Combinatorial Purged Cross-Validation (CPCV) embargo enforcement, Kramers-Kronig causal spectral diagnostics, SimHash/MinHash-LSH benchmark contamination detection, CRELT/AgentLens trajectory auditing, OptEqSat fail-closed CI gating, SARIF v2.1.0 reporting, RFC 6962/8785 cryptographic receipts, and machine-checked Lean 4 soundness proofs.
+
+## Author and Citation
+- Author: Alp Albayrak (ORCID: https://orcid.org/0009-0008-9737-4477)
+- License: MIT
+- Repository: https://github.com/alpalbayrak91-boop/leakspec-cli
+- Citation metadata: `CITATION.cff` and `.zenodo.json`
+
+## Core Modules (`src/leakspec/`)
+- `src/leakspec/core.py`: Discrete Kramers-Kronig Hilbert causality diagnostics and multivariate KK joint audit.
+- `src/leakspec/cpcv_embargo.py`: Combinatorial Purged Cross-Validation (CPCV) split generation, embargo enforcement, and PBO estimation.
+- `src/leakspec/contamination_lsh.py`: Canonical n-gram, SimHash-64, and MinHash-LSH train/test contamination index.
+- `src/leakspec/target_mi_spectral.py`: Multi-feature mutual information and spectral causality leakage audit.
+- `src/leakspec/crelt_agentlens_vendi.py`: CRELT trajectory firewall, AgentLens graph audit, and Vendi/QVS diversity scoring.
+- `src/leakspec/opteqsat_ci_bridge.py`: Fail-closed LeakSpec-OptEqSat v2.0.0 joint CI bridge (Ville martingale, purged walk-forward, piecewise tariff subadditivity, Veron BFT quorum, AST dual-Vendi Sybil gate, SARIF v2.1.0, input-bound RFC 6962 Merkle proofs).
+- `src/leakspec/ast_lookahead_guard.py` and `src/leakspec/hsic_ast_leak_gate.py`: Static Python AST lookahead and HSIC leakage guards.
+- `src/leakspec/hawkes_frailty_guard.py`: Hawkes vs frailty vs dead-time point-process causal diagnostic.
+- `src/leakspec/pattern_guard.py` and `src/leakspec/scanner.py`: Secret scanning, UTF-8 BOM / ISO-8601 CSV feature-store scanner.
+- `src/leakspec/sarif_taxonomy.py` and `src/leakspec/cli.py`: OASIS SARIF v2.1.0 export, RFC 8785 canonical JSON, RFC 6962 Merkle receipts, and CLI entrypoint (`leakspec`).
+
+## Formal Lean 4 Proofs (`formal/`)
+- `formal/LeakSpecCausalMask.lean`
+- `formal/LeakSpecAstEvasionSoundness.lean`
+- `formal/LeakSpecCreltAgentLensVendiSoundness.lean`
+- `formal/LeakSpecHsicAstGateSoundness.lean`
+- `formal/HawkesImmunoFiniteHorizonSoundness.lean`
+- `formal/ProofGateLeakSpecOptEqSatV20Soundness.lean` (22 Pure-Init theorems: 18 universal + 4 finite `decide` point checks)
+
+## How to Verify Locally
+```bash
+python3 -m pip install --no-deps .
+python3 -W error::DeprecationWarning -m unittest discover -s tests -p "test_*.py" -v
+leakspec audit-v27 --mode clean --n-rows 400 --json-out reports/leakspec/receipt.json --sarif-out reports/leakspec/leakspec.sarif
+```
