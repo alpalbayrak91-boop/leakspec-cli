@@ -20,7 +20,7 @@ Closes all 6 structural soundness defects reproduced on
                 inclusion (0..4) and consistency (2->5) proofs, >=16-byte HMAC key policy, and
                 pure-AST co_names=() 5-ring supermodular gate with [2,2,2,2,2] discrete Hessian.
 
-Zero chr(36) policy compliant (USD only).
+Zero ASCII-36 policy compliant (USD only).
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def rfc8785_canonical_bytes_v2(obj: Any) -> bytes:
-    """Deterministic canonical JSON (no NaN/Inf, sorted keys, compact separators, zero chr(36))."""
+    """Deterministic canonical JSON (no NaN/Inf, sorted keys, compact separators, zero ASCII-36)."""
     txt = json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=False)
     if 36 in txt.encode("utf-8"):
         raise ValueError("REJECT_KURAL3_CHR36_IN_CANONICAL_PAYLOAD")

@@ -78,7 +78,7 @@ class TestOptEqSatCIBridgeV20(unittest.TestCase):
                 sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
                 "INVALID_SARIF_URI_BLOCKED",
             )
-            self.assertNotIn(chr(36), json.dumps(sarif))
+            self.assertNotIn(36, json.dumps(sarif).encode("utf-8"))
 
     def test_06_d6_merkle_input_binding_short_key_and_zero_dunder_5ring_gate(self) -> None:
         r_short = run_joint_leakspec_opteqsat_v20_pipeline(
@@ -127,7 +127,7 @@ class TestOptEqSatCIBridgeV20(unittest.TestCase):
     def test_07_opt_o_zero_assert_and_zero_chr36(self) -> None:
         mod_path = REPO_ROOT / "src" / "leakspec" / "opteqsat_ci_bridge.py"
         raw = mod_path.read_text(encoding="utf-8")
-        self.assertNotIn(chr(36), raw)
+        self.assertNotIn(36, raw.encode("utf-8"))
         self.assertIn("SPDX-License-Identifier: MIT", raw)
         tree = ast.parse(raw)
         assert_nodes = [n for n in ast.walk(tree) if isinstance(n, ast.Assert)]
@@ -136,7 +136,7 @@ class TestOptEqSatCIBridgeV20(unittest.TestCase):
     def test_08_llms_txt_and_citation_discoverability(self) -> None:
         llms = (REPO_ROOT / "llms.txt").read_text(encoding="utf-8")
         cit = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        self.assertNotIn(chr(36), llms)
+        self.assertNotIn(36, llms.encode("utf-8"))
         self.assertIn("Alp Albayrak", llms)
         self.assertIn("0009-0008-9737-4477", llms)
         self.assertIn("src/leakspec/opteqsat_ci_bridge.py", llms)
