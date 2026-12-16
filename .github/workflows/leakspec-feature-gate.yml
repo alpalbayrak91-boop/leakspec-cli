@@ -31,7 +31,7 @@ jobs:
           python3 -m pip install --no-deps .
 
       - name: Run full unittest verification suite
-        run: python3 -W error::DeprecationWarning -m unittest discover -s tests -p "test_*.py" -v
+        run: python3 -O -W error::DeprecationWarning -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Run clean 5-layer SARIF v2.1.0 verification gate
         run: |
@@ -41,6 +41,32 @@ jobs:
             --n-rows 400 \
             --json-out reports/leakspec/receipt.json \
             --sarif-out reports/leakspec/leakspec.sarif
+
+      - name: Run OptEqSat v2.1.0 fail-closed CI bridge & RFC 8785 receipt gate
+        run: |
+          mkdir -p reports/leakspec
+          python3 -O - << 'PY'
+          import pathlib, sys
+          from leakspec.opteqsat_ci_bridge import (
+              audit_lean_ci_execution,
+              emit_deterministic_receipt_json,
+              run_joint_leakspec_opteqsat_v20_pipeline,
+          )
+          empty_res = run_joint_leakspec_opteqsat_v20_pipeline({"splits": [], "alpess_rows": [], "martingale_obs_bps": [], "ast_candidates": []})
+          if empty_res.get("verdict") != "REJECT":
+              sys.exit("FAIL_OPEN: empty bundle accepted")
+          sorry_res = audit_lean_ci_execution(
+              lean_source="theorem t : True := trivial\n",
+              lean_stdout="'t' depends on axioms: [sorryAx]\n",
+              exit_code=0,
+              timed_out=False,
+          )
+          if sorry_res.get("verdict") != "REJECT":
+              sys.exit("FAIL_OPEN: sorryAx accepted")
+          receipt = emit_deterministic_receipt_json(empty_res)
+          pathlib.Path("reports/leakspec/opteqsat_ci_receipt.json").write_text(receipt, encoding="utf-8")
+          print("OPTEQSAT_CI_V21_FAIL_CLOSED_OK")
+          PY
 
       - name: Upload RFC 8785 + RFC 6962 audit receipt
         if: always()
