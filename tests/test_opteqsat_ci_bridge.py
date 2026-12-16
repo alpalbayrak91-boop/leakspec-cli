@@ -147,5 +147,48 @@ class TestOptEqSatCIBridgeV20(unittest.TestCase):
             self.assertNotIn(forbidden, cit)
 
 
+    def test_09_lean_ci_execution_fail_closed_and_deterministic_receipt(self) -> None:
+        from leakspec.opteqsat_ci_bridge import (
+            audit_lean_ci_execution,
+            emit_deterministic_receipt_json,
+            run_joint_leakspec_opteqsat_v20_pipeline,
+        )
+
+        clean_src = "set_option autoImplicit false\ntheorem t1 : 1 = 1 := rfl\n#print axioms t1\n"
+        clean_out = "'t1' does not depend on any axioms\n"
+        ok = audit_lean_ci_execution(
+            lean_source=clean_src,
+            lean_stdout=clean_out,
+            lean_stderr="",
+            exit_code=0,
+            timed_out=False,
+            expected_theorems=["t1"],
+            required_artifacts={"soundness.lean": clean_src},
+        )
+        self.assertEqual(ok["verdict"], "ACCEPT")
+        self.assertEqual(ok["verified_theorem_count"], 1)
+
+        for label, kwargs in (
+            ("sorryAx", dict(lean_source=clean_src, lean_stdout="'t1' depends on axioms: [propext, sorryAx]\n", exit_code=0, timed_out=False)),
+            ("ofReduceBool", dict(lean_source=clean_src, lean_stdout="'t1' depends on axioms: [Lean.ofReduceBool]\n", exit_code=0, timed_out=False)),
+            ("custom_axiom", dict(lean_source=clean_src, lean_stdout="'t1' depends on axioms: [CustomUnsafeAx]\n", exit_code=0, timed_out=False)),
+            ("timeout", dict(lean_source=clean_src, lean_stdout=clean_out, exit_code=0, timed_out=True)),
+            ("nonzero_rc", dict(lean_source=clean_src, lean_stdout=clean_out, exit_code=1, timed_out=False)),
+            ("stderr_nonempty", dict(lean_source=clean_src, lean_stdout=clean_out, lean_stderr="warning", exit_code=0, timed_out=False)),
+            ("missing_artifact", dict(lean_source=clean_src, lean_stdout=clean_out, exit_code=0, timed_out=False, required_artifacts={"soundness.lean": None})),
+            ("missing_theorem", dict(lean_source=clean_src, lean_stdout=clean_out, exit_code=0, timed_out=False, expected_theorems=["t1", "t2"])),
+        ):
+            with self.subTest(case=label):
+                res = audit_lean_ci_execution(**kwargs)
+                self.assertEqual(res["verdict"], "REJECT", f"{label} must be REJECT")
+
+        r1 = run_joint_leakspec_opteqsat_v20_pipeline({"splits": [], "alpess_rows": [], "martingale_obs_bps": [], "ast_candidates": []})
+        r2 = run_joint_leakspec_opteqsat_v20_pipeline({"splits": [], "alpess_rows": [], "martingale_obs_bps": [], "ast_candidates": []})
+        self.assertEqual(r1["verdict"], "REJECT")
+        j1 = emit_deterministic_receipt_json(r1)
+        j2 = emit_deterministic_receipt_json(r2)
+        self.assertEqual(j1, j2)
+        self.assertIn("receipt_sha256", j1)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

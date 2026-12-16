@@ -1,51 +1,43 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Alp Albayrak
 # SPDX-License-Identifier: MIT
-"""ProofGate LeakSpec-OptEqSat Joint CI Bridge v2.0.0 (Hardened Closure for LSCI-V2-D1..D6).
+"""LeakSpec OptEqSat Fail-Closed CI Bridge v2.1.0 (selmanbey72 Madde #7 / d99cae94937767f3).
 
-Closes all 6 structural soundness defects reproduced on
-`github/proofgate/proofgate/leakspec_opteqsat_ci_bridge.py` (v1.4.0):
-  - LSCI-V2-D1: Strict explicit-key fail-closed bundle semantics + exact-int Ville martingale
-                with stake_bps in [0, 9999] (strictly positive wealth) and permanent alarm latch.
-  - LSCI-V2-D2: Fail-closed purged/embargoed walk-forward auditor rejecting empty splits,
-                empty train/test sets, bool indices, and out-of-bounds [0, n_samples) indices.
-  - LSCI-V2-D3: Fail-closed Alpess tariff & Veron BFT auditor rejecting empty/negative/NaN
-                inputs and enforcing exact canonical piecewise parity B + r * max(0, d - D).
-  - LSCI-V2-D4: Single-pass DFS AST shingler (eliminating 2^d double-recursion bias), strict
-                finite [0,1] quality checks (no NaN->1.0), SyntaxError containment, and active
-                Sybil clone rejection (min_vns2 < 0 or max_off_diag >= 0.92 or min_quality < 0.5).
-  - LSCI-V2-D5: Strict relative SARIF v2.1.0 URI sanitizer, startLine >= 1 clamp, guaranteed
-                non-empty SARIF findings on REJECT, and ParseGap-Shield v2.0.0 integration.
-  - LSCI-V2-D6: Input-bound RFC 6962 Merkle leaves (SHA-256 of every input artifact), verified
-                inclusion (0..4) and consistency (2->5) proofs, >=16-byte HMAC key policy, and
-                pure-AST co_names=() 5-ring supermodular gate with [2,2,2,2,2] discrete Hessian.
+Closes all structural fail-open defects reproduced on v1.4.0 (LSCI-V2-D1..D6) plus
+-O AST safety (LSCI-V2-D7), USD-only zero-ASCII-36 hygiene (LSCI-V2-D8), and explicit
+CI verification gates for sorryAx, non-standard axioms, compiler timeouts, missing
+artifacts, and deterministic RFC 8785 JSON receipts.
 
-Zero ASCII-36 policy compliant (USD only).
+Zero external dependencies; Python 3 standard library only.
 """
 from __future__ import annotations
 
 import ast
-import dis
 from fractions import Fraction
 import hashlib
 import hmac
 import json
 import math
-import random
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-try:
-    from .parsegap_v20_hardened_single_interp_gate import compile_lean_spec_plan_v2
-except ImportError:
-    compile_lean_spec_plan_v2 = None  # type: ignore[assignment]
-
-MODULE_VERSION = "2.0.0"
+MODULE_VERSION = "2.1.0"
 COST_USD = "0.0000 USD"
-TOOL_NAME_PG = "ProofGate-Joint-CI-v20-Hardened"
-TOOL_NAME_LS = "LeakSpec-CLI-Joint-Causal-Martingale-v20-Hardened"
+TOOL_NAME_PG = "ProofGate-Joint-CI-v21-FailClosed"
+TOOL_NAME_LS = "LeakSpec-CLI-OptEqSat-CI-v21-FailClosed"
 TOOL_URI_PG = "https://github.com/alpalbayrak91-boop/proofgate"
 TOOL_URI_LS = "https://github.com/alpalbayrak91-boop/leakspec-cli"
 VALID_SARIF_LEVELS = frozenset({"error", "warning", "note", "none"})
+ALLOWED_LEAN_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+FORBIDDEN_LEAN_TOKENS = (
+    "sorry",
+    "admit",
+    "axiom ",
+    "@[extern",
+    "@[implemented_by",
+    "skipKernelTC",
+    "import all",
+)
 
 DEFAULT_ORTHOGONAL_OPERATORS_V2: Tuple[str, ...] = (
     "def op_interval_purge(tr_end, te_start, h):\n    return 1 if tr_end + h < te_start else 0\n",
@@ -68,12 +60,15 @@ def _sha256_bytes(data: bytes) -> str:
 def rfc8785_canonical_bytes_v2(obj: Any) -> bytes:
     """Deterministic canonical JSON (no NaN/Inf, sorted keys, compact separators, zero ASCII-36)."""
     txt = json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=False)
-    if 36 in txt.encode("utf-8"):
-        raise ValueError("REJECT_KURAL3_CHR36_IN_CANONICAL_PAYLOAD")
-    return txt.encode("utf-8")
+    raw = txt.encode("utf-8")
+    if 36 in raw:
+        raise ValueError("REJECT_KURAL3_ASCII36_IN_CANONICAL_PAYLOAD")
+    return raw
 
 
-def proofgate_lsci_v20_hardened_gate_bps(x1: object, x2: object, x3: object, x4: object, x5: object) -> int:
+def proofgate_lsci_v20_hardened_gate_bps(
+    x1: object, x2: object, x3: object, x4: object, x5: object
+) -> int:
     """Zero-dunder, zero-subscript, co_names=() CPython [-5..105] 5-ring supermodular gate.
 
     Pass domain [60..100]^5 -> [5200..55200] bps:
@@ -83,11 +78,21 @@ def proofgate_lsci_v20_hardened_gate_bps(x1: object, x2: object, x3: object, x4:
       - Lock-80 witness (80,80,80,80,80) = 26200 bps
       - Live witness (99,98,99,98,99) = 52908 bps
     """
-    m5, m4, m3, m2, m1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16 = -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
-    p17, p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p36, p37, p38 = 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38
-    p39, p40, p41, p42, p43, p44, p45, p46, p47, p48, p49, p50, p51, p52, p53, p54, p55, p56, p57, p58, p59, p60 = 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60
-    p61, p62, p63, p64, p65, p66, p67, p68, p69, p70, p71, p72, p73, p74, p75, p76, p77, p78, p79, p80, p81, p82 = 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82
-    p83, p84, p85, p86, p87, p88, p89, p90, p91, p92, p93, p94, p95, p96, p97, p98, p99, p100, p101, p102, p103, p104 = 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104
+    m5, m4, m3, m2, m1, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16 = (
+        -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
+    )
+    p17, p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p36, p37, p38 = (
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38
+    )
+    p39, p40, p41, p42, p43, p44, p45, p46, p47, p48, p49, p50, p51, p52, p53, p54, p55, p56, p57, p58, p59, p60 = (
+        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60
+    )
+    p61, p62, p63, p64, p65, p66, p67, p68, p69, p70, p71, p72, p73, p74, p75, p76, p77, p78, p79, p80, p81, p82 = (
+        61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82
+    )
+    p83, p84, p85, p86, p87, p88, p89, p90, p91, p92, p93, p94, p95, p96, p97, p98, p99, p100, p101, p102, p103, p104 = (
+        83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104
+    )
     p105 = 105
     if not ((x1 is m5 or x1 is m4 or x1 is m3 or x1 is m2 or x1 is m1 or x1 is p0 or x1 is p1 or x1 is p2 or x1 is p3 or x1 is p4 or x1 is p5 or x1 is p6 or x1 is p7 or x1 is p8 or x1 is p9 or x1 is p10 or x1 is p11 or x1 is p12 or x1 is p13 or x1 is p14 or x1 is p15 or x1 is p16) or (x1 is p17 or x1 is p18 or x1 is p19 or x1 is p20 or x1 is p21 or x1 is p22 or x1 is p23 or x1 is p24 or x1 is p25 or x1 is p26 or x1 is p27 or x1 is p28 or x1 is p29 or x1 is p30 or x1 is p31 or x1 is p32 or x1 is p33 or x1 is p34 or x1 is p35 or x1 is p36 or x1 is p37 or x1 is p38) or (x1 is p39 or x1 is p40 or x1 is p41 or x1 is p42 or x1 is p43 or x1 is p44 or x1 is p45 or x1 is p46 or x1 is p47 or x1 is p48 or x1 is p49 or x1 is p50 or x1 is p51 or x1 is p52 or x1 is p53 or x1 is p54 or x1 is p55 or x1 is p56 or x1 is p57 or x1 is p58 or x1 is p59 or x1 is p60) or (x1 is p61 or x1 is p62 or x1 is p63 or x1 is p64 or x1 is p65 or x1 is p66 or x1 is p67 or x1 is p68 or x1 is p69 or x1 is p70 or x1 is p71 or x1 is p72 or x1 is p73 or x1 is p74 or x1 is p75 or x1 is p76 or x1 is p77 or x1 is p78 or x1 is p79 or x1 is p80 or x1 is p81 or x1 is p82) or (x1 is p83 or x1 is p84 or x1 is p85 or x1 is p86 or x1 is p87 or x1 is p88 or x1 is p89 or x1 is p90 or x1 is p91 or x1 is p92 or x1 is p93 or x1 is p94 or x1 is p95 or x1 is p96 or x1 is p97 or x1 is p98 or x1 is p99 or x1 is p100 or x1 is p101 or x1 is p102 or x1 is p103 or x1 is p104) or (x1 is p105)):
         return -30000
@@ -108,6 +113,238 @@ def proofgate_lsci_v20_hardened_gate_bps(x1: object, x2: object, x3: object, x4:
         - 70 * (x1 + x2 + x3 + x4 + x5)
         - 9800
     )
+
+
+def _strip_lean_comments_v2(src: str) -> str:
+    """Strip nested Lean 4 block comments (/- ... -/) and line comments (-- ...)."""
+    out: List[str] = []
+    i = 0
+    n = len(src)
+    depth = 0
+    nl = chr(10)
+    while i < n:
+        if depth > 0:
+            if i + 1 < n and src[i] == "/" and src[i + 1] == "-":
+                depth += 1
+                i += 2
+            elif i + 1 < n and src[i] == "-" and src[i + 1] == "/":
+                depth -= 1
+                i += 2
+            else:
+                if src[i] == nl:
+                    out.append(nl)
+                i += 1
+        else:
+            if i + 1 < n and src[i] == "/" and src[i + 1] == "-":
+                depth = 1
+                i += 2
+            elif i + 1 < n and src[i] == "-" and src[i + 1] == "-":
+                while i < n and src[i] != nl:
+                    i += 1
+            else:
+                out.append(src[i])
+                i += 1
+    return "".join(out)
+
+
+def audit_lean_ci_execution(
+    *,
+    lean_source: Any,
+    lean_stdout: Optional[str] = None,
+    lean_stderr: Optional[str] = None,
+    exit_code: Optional[Any] = None,
+    timed_out: Any = False,
+    expected_theorems: Optional[Sequence[str]] = None,
+    required_artifacts: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Fail-closed auditor for Lean 4 source, sorryAx/axiom output, timeouts, and required artifacts."""
+    findings: List[Dict[str, Any]] = []
+    if not isinstance(lean_source, str) or not lean_source.strip():
+        findings.append({
+            "rule_id": "PG-LEAN-000",
+            "code": "REJECT_EMPTY_LEAN_SOURCE",
+            "level": "error",
+            "line": 1,
+            "message": "Lean source is empty or not a string.",
+        })
+    else:
+        stripped_lean = _strip_lean_comments_v2(lean_source)
+        for tok in FORBIDDEN_LEAN_TOKENS:
+            if tok in stripped_lean:
+                findings.append({
+                    "rule_id": "PG-LEAN-001",
+                    "code": f"REJECT_FORBIDDEN_LEAN_TOKEN_{tok.strip().upper()}",
+                    "level": "error",
+                    "line": 1,
+                    "message": f"Forbidden Lean token detected in source: {tok.strip()}",
+                })
+
+    if type(timed_out) is not bool:
+        findings.append({
+            "rule_id": "PG-CI-TIMEOUT",
+            "code": "REJECT_INVALID_TIMEOUT_FLAG",
+            "level": "error",
+            "line": 1,
+            "message": "timed_out flag must be a strict bool.",
+        })
+    elif timed_out:
+        findings.append({
+            "rule_id": "PG-CI-TIMEOUT",
+            "code": "REJECT_LEAN_COMPILE_TIMEOUT",
+            "level": "error",
+            "line": 1,
+            "message": "Lean 4 compilation timed out; fail-closed REJECT.",
+        })
+
+    if exit_code is not None:
+        if not _is_exact_int(exit_code) or exit_code != 0:
+            findings.append({
+                "rule_id": "PG-CI-NONZERO-EXIT",
+                "code": "REJECT_LEAN_NONZERO_EXIT",
+                "level": "error",
+                "line": 1,
+                "message": f"Lean 4 compiler returned non-zero or non-int exit_code={exit_code!r}.",
+            })
+
+    if lean_stderr is not None and isinstance(lean_stderr, str) and lean_stderr.strip():
+        findings.append({
+            "rule_id": "PG-LEAN-STDERR",
+            "code": "REJECT_LEAN_NONEMPTY_STDERR",
+            "level": "error",
+            "line": 1,
+            "message": f"Non-empty Lean stderr detected ({len(lean_stderr.strip())} chars).",
+        })
+
+    verified_theorems: Dict[str, List[str]] = {}
+    if lean_stdout is not None:
+        if not isinstance(lean_stdout, str):
+            findings.append({
+                "rule_id": "PG-LEAN-AXIOM",
+                "code": "REJECT_INVALID_LEAN_STDOUT",
+                "level": "error",
+                "line": 1,
+                "message": "lean_stdout must be a string when provided.",
+            })
+        else:
+            normalized = re.sub(r"\s+", " ", lean_stdout)
+            if "sorryAx" in normalized:
+                findings.append({
+                    "rule_id": "PG-LEAN-SORRYAX",
+                    "code": "REJECT_SORRYAX_DETECTED",
+                    "level": "error",
+                    "line": 1,
+                    "message": "sorryAx axiom detected in Lean #print axioms output.",
+                })
+            if "ofReduceBool" in normalized or "ofReduceNat" in normalized:
+                findings.append({
+                    "rule_id": "PG-LEAN-REDUCEBOOL",
+                    "code": "REJECT_NATIVE_DECIDE_AXIOM",
+                    "level": "error",
+                    "line": 1,
+                    "message": "Lean.ofReduceBool / Lean.ofReduceNat detected in #print axioms output.",
+                })
+            pat_dep = re.compile(r"'([^']+)' depends on axioms: \[([^\]]+)\]")
+            pat_none = re.compile(r"'([^']+)' does not depend on any axioms")
+            for m in pat_dep.finditer(normalized):
+                thm = m.group(1).strip()
+                axioms = [a.strip() for a in m.group(2).split(",") if a.strip()]
+                verified_theorems[thm] = axioms
+                bad_ax = [a for a in axioms if a not in ALLOWED_LEAN_AXIOMS]
+                if bad_ax:
+                    findings.append({
+                        "rule_id": "PG-LEAN-NONSTD-AXIOM",
+                        "code": "REJECT_NONSTANDARD_LEAN_AXIOM",
+                        "level": "error",
+                        "line": 1,
+                        "message": f"Theorem {thm} uses disallowed axioms: {bad_ax}",
+                    })
+            for m in pat_none.finditer(normalized):
+                thm = m.group(1).strip()
+                verified_theorems[thm] = []
+
+    if expected_theorems is not None:
+        if not expected_theorems:
+            findings.append({
+                "rule_id": "PG-LEAN-THEOREMS",
+                "code": "REJECT_EMPTY_EXPECTED_THEOREMS",
+                "level": "error",
+                "line": 1,
+                "message": "expected_theorems list cannot be empty when supplied.",
+            })
+        else:
+            seen_short = {k.split(".")[-1] for k in verified_theorems}
+            missing_thms = [
+                t for t in expected_theorems
+                if t not in verified_theorems and t.split(".")[-1] not in seen_short
+            ]
+            if missing_thms:
+                findings.append({
+                    "rule_id": "PG-LEAN-THEOREMS",
+                    "code": "REJECT_MISSING_THEOREM_AXIOM_AUDIT",
+                    "level": "error",
+                    "line": 1,
+                    "message": f"Missing #print axioms verification for {len(missing_thms)} theorem(s): {missing_thms[:4]}",
+                })
+
+    artifact_hashes: Dict[str, str] = {}
+    if required_artifacts is not None:
+        if not isinstance(required_artifacts, Mapping) or not required_artifacts:
+            findings.append({
+                "rule_id": "PG-CI-MISSING-ARTIFACT",
+                "code": "REJECT_EMPTY_REQUIRED_ARTIFACTS",
+                "level": "error",
+                "line": 1,
+                "message": "required_artifacts mapping cannot be empty when supplied.",
+            })
+        else:
+            for name, payload in sorted(required_artifacts.items()):
+                if payload is None:
+                    findings.append({
+                        "rule_id": "PG-CI-MISSING-ARTIFACT",
+                        "code": "REJECT_MISSING_ARTIFACT",
+                        "level": "error",
+                        "line": 1,
+                        "message": f"Required CI artifact is missing (None): {name}",
+                    })
+                    continue
+                if isinstance(payload, bytes):
+                    if len(payload) == 0:
+                        findings.append({
+                            "rule_id": "PG-CI-MISSING-ARTIFACT",
+                            "code": "REJECT_EMPTY_ARTIFACT",
+                            "level": "error",
+                            "line": 1,
+                            "message": f"Required CI artifact is empty: {name}",
+                        })
+                    else:
+                        artifact_hashes[str(name)] = _sha256_bytes(payload)
+                elif isinstance(payload, str):
+                    if not payload.strip():
+                        findings.append({
+                            "rule_id": "PG-CI-MISSING-ARTIFACT",
+                            "code": "REJECT_EMPTY_ARTIFACT",
+                            "level": "error",
+                            "line": 1,
+                            "message": f"Required CI artifact is empty string: {name}",
+                        })
+                    else:
+                        artifact_hashes[str(name)] = _sha256_bytes(payload.encode("utf-8"))
+                else:
+                    findings.append({
+                        "rule_id": "PG-CI-MISSING-ARTIFACT",
+                        "code": "REJECT_INVALID_ARTIFACT_TYPE",
+                        "level": "error",
+                        "line": 1,
+                        "message": f"Required CI artifact {name} has invalid type {type(payload).__name__}.",
+                    })
+
+    return {
+        "verdict": "ACCEPT" if not findings else "REJECT",
+        "verified_theorem_count": len(verified_theorems),
+        "verified_theorems": verified_theorems,
+        "artifact_hashes": artifact_hashes,
+        "findings": findings,
+    }
 
 
 class VilleBettingMartingaleMonitorV2:
@@ -215,7 +452,10 @@ def audit_purged_embargoed_walk_forward_v2(
                 "message": f"Split {split_id} has empty train ({len(tr_raw)}) or test ({len(te_raw)}) indices.",
             })
             continue
-        bad_idx = [x for x in list(tr_raw) + list(te_raw) if (not _is_exact_int(x)) or x < 0 or x >= n_samples]
+        bad_idx = [
+            x for x in list(tr_raw) + list(te_raw)
+            if (not _is_exact_int(x)) or x < 0 or x >= n_samples
+        ]
         if bad_idx:
             findings.append({
                 "rule_id": "LS-TIME-001",
@@ -308,7 +548,16 @@ def audit_alpess_subadditivity_and_veron_quorum_v2(
             "line": 1,
             "message": "Alpess tariff ledger is empty.",
         })
-        return {"row_count": 0, "total_fiyat_usd": "0.00", "findings": findings, "verdict": "REJECT"}
+        return {
+            "row_count": 0,
+            "total_fiyat_usd": "0.00",
+            "subadditivity_violations": 0,
+            "veron_quorum_violations": 0,
+            "tariff_parity_violations": 0,
+            "max_2leg_split_arbitrage_usd": "0.00",
+            "findings": findings,
+            "verdict": "REJECT",
+        }
 
     total_usd = Fraction(0, 1)
     arb_violations = 0
@@ -333,7 +582,10 @@ def audit_alpess_subadditivity_and_veron_quorum_v2(
         tot_usd = _parse_nonneg_fraction(row.get("toplam_fiyat_usd"))
         k_val = row.get("kaset_sayisi_k")
 
-        if any(v is None for v in (b_usd, r_usd, d_km, dist_km, tot_usd)) or b_usd == 0 or not _is_exact_int(k_val):
+        if (
+            b_usd is None or r_usd is None or d_km is None or dist_km is None or tot_usd is None
+            or b_usd == 0 or not _is_exact_int(k_val)
+        ):
             findings.append({
                 "rule_id": "LS-ALP-001",
                 "code": "REJECT_INVALID_OR_NEGATIVE_ALPESS_FIELD",
@@ -343,8 +595,6 @@ def audit_alpess_subadditivity_and_veron_quorum_v2(
             })
             continue
 
-        if b_usd is None or r_usd is None or d_km is None or dist_km is None or tot_usd is None:
-            raise ValueError("REJECT_NULL_ALPESS_NUMERIC_FIELD")
         total_usd += tot_usd
         req_floor = r_usd * d_km
         if b_usd < req_floor:
@@ -475,7 +725,16 @@ def compute_orthogonal_ast_dual_vendi_v2(
             "line": 1,
             "message": f"Need >= 2 AST candidates, got {n}.",
         })
-        return {"verdict": "REJECT", "n_candidates": n, "vs1": 0.0, "vs2": 0.0, "vas2": 0.0, "min_vns2": 0.0, "max_off_diag": 1.0, "findings": findings}
+        return {
+            "verdict": "REJECT",
+            "n_candidates": n,
+            "vs1": 0.0,
+            "vs2": 0.0,
+            "vas2": 0.0,
+            "min_vns2": 0.0,
+            "max_off_diag": 1.0,
+            "findings": findings,
+        }
 
     vecs: List[Dict[str, float]] = []
     for idx, code in enumerate(snippets, start=1):
@@ -503,7 +762,12 @@ def compute_orthogonal_ast_dual_vendi_v2(
             })
         else:
             for idx, q in enumerate(qualities, start=1):
-                if isinstance(q, bool) or not isinstance(q, (int, float)) or not math.isfinite(float(q)) or not (0.0 <= float(q) <= 1.0):
+                if (
+                    isinstance(q, bool)
+                    or not isinstance(q, (int, float))
+                    or not math.isfinite(float(q))
+                    or not (0.0 <= float(q) <= 1.0)
+                ):
                     findings.append({
                         "rule_id": "LS-VENDI-003",
                         "code": "REJECT_NONFINITE_OR_OOB_QUALITY",
@@ -517,7 +781,16 @@ def compute_orthogonal_ast_dual_vendi_v2(
         clean_q = [1.0] * n
 
     if findings:
-        return {"verdict": "REJECT", "n_candidates": n, "vs1": 0.0, "vs2": 0.0, "vas2": 0.0, "min_vns2": -1.0, "max_off_diag": 1.0, "findings": findings}
+        return {
+            "verdict": "REJECT",
+            "n_candidates": n,
+            "vs1": 0.0,
+            "vs2": 0.0,
+            "vas2": 0.0,
+            "min_vns2": -1.0,
+            "max_off_diag": 1.0,
+            "findings": findings,
+        }
 
     raw_gram = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
     k_mat = [[0.0] * n for _ in range(n)]
@@ -595,7 +868,7 @@ def normalize_sarif_uri_strict_v2(artifact_uri: Any) -> Tuple[Optional[str], Opt
         if ch == "%":
             return None, "REJECT_SARIF_PERCENT_ENCODING"
         if cp < 32 or cp == 36 or cp == 127:
-            return None, "REJECT_SARIF_CONTROL_OR_CHR36"
+            return None, "REJECT_SARIF_CONTROL_OR_ASCII36"
     segs: List[str] = []
     for seg in raw.split("/"):
         if seg in ("", "."):
@@ -662,7 +935,9 @@ class InputBoundRfc6962MerkleLog:
         return self._path(m, start + k, end) + [self._mth(start, start + k)]
 
     @classmethod
-    def verify_inclusion(cls, leaf: bytes, index: int, tree_size: int, proof_hex: Sequence[str], root_hex: str) -> bool:
+    def verify_inclusion(
+        cls, leaf: bytes, index: int, tree_size: int, proof_hex: Sequence[str], root_hex: str
+    ) -> bool:
         if tree_size <= 0 or not (0 <= index < tree_size):
             return False
         fn = index
@@ -701,7 +976,12 @@ class InputBoundRfc6962MerkleLog:
 
     @classmethod
     def verify_consistency(
-        cls, first_size: int, second_size: int, first_root_hex: str, second_root_hex: str, proof_hex: Sequence[str]
+        cls,
+        first_size: int,
+        second_size: int,
+        first_root_hex: str,
+        second_root_hex: str,
+        proof_hex: Sequence[str],
     ) -> bool:
         if not (0 < first_size <= second_size):
             return False
@@ -736,7 +1016,11 @@ class InputBoundRfc6962MerkleLog:
                 sr = cls.hash_children(sr, p)
             node >>= 1
             last_node >>= 1
-        return last_node == 0 and hmac.compare_digest(fr.hex(), first_root_hex) and hmac.compare_digest(sr.hex(), second_root_hex)
+        return (
+            last_node == 0
+            and hmac.compare_digest(fr.hex(), first_root_hex)
+            and hmac.compare_digest(sr.hex(), second_root_hex)
+        )
 
 
 def export_joint_multi_run_sarif_v210_v2(
@@ -744,7 +1028,7 @@ def export_joint_multi_run_sarif_v210_v2(
     *,
     artifact_uri: str = "proofgate/joint_ci_bundle.json",
 ) -> Dict[str, Any]:
-    """Export sanitized, zero-chr36 OASIS SARIF v2.1.0 with guaranteed findings on REJECT (closes LSCI-V2-D5)."""
+    """Export sanitized, zero-ASCII-36 OASIS SARIF v2.1.0 with guaranteed findings on REJECT (closes LSCI-V2-D5)."""
     canon_uri, uri_err = normalize_sarif_uri_strict_v2(artifact_uri)
     safe_uri = canon_uri if (uri_err is None and canon_uri is not None) else "INVALID_SARIF_URI_BLOCKED"
 
@@ -809,27 +1093,12 @@ def export_joint_multi_run_sarif_v210_v2(
                 "properties": {
                     "rfc6962_merkle_root": pipeline_result.get("rfc6962_merkle_root", ""),
                     "gate_score_bps": pipeline_result.get("gate_score_bps", -30000),
-                    "kural3_zero_chr36": True,
+                    "kural3_zero_ascii36": True,
                     "cost_usd": COST_USD,
                 },
             },
         ],
     }
-
-
-def _audit_lean_hardened(lean_src: str) -> Dict[str, Any]:
-    if not isinstance(lean_src, str) or not lean_src.strip():
-        return {"verdict": "REJECT", "violations": ["REJECT_EMPTY_LEAN_SOURCE"]}
-    if compile_lean_spec_plan_v2 is not None:
-        ir = compile_lean_spec_plan_v2(lean_src)
-        viols = (
-            list(ir.escape_violations)
-            + list(ir.hijack_violations)
-            + [f"REJECT_PARSEGAP_VACUOUS:{v}" for v in ir.vacuous_included_theorems]
-        )
-        return {"verdict": "ACCEPT" if not viols else "REJECT", "violations": sorted(set(viols))}
-    bad = [tok for tok in ("sorry", "admit", "axiom ", "@[extern", "@[implemented_by", "skipKernelTC", "import all") if tok in lean_src]
-    return {"verdict": "ACCEPT" if not bad else "REJECT", "violations": [f"REJECT_LEAN_TOKEN:{b.strip()}" for b in bad]}
 
 
 def run_joint_leakspec_opteqsat_v20_pipeline(
@@ -838,7 +1107,7 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
     hmac_key: Optional[bytes] = None,
     require_explicit_key: bool = False,
 ) -> Dict[str, Any]:
-    """Execute hardened ProofGate + LeakSpec v2.0.0 joint CI pipeline (closes LSCI-V2-D1..D6)."""
+    """Execute fail-closed ProofGate + LeakSpec OptEqSat CI bridge with deterministic JSON receipt."""
     cfg = dict(bundle or {})
     default_lean = (
         "set_option autoImplicit false\n"
@@ -852,7 +1121,7 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
         {"mesafe_km": "51.0", "kaset_sayisi_k": 3, "taban_fiyat_usd": "60.00", "km_birim_usd": "1.20", "dahil_km": "50.0", "toplam_fiyat_usd": "61.20"},
     ]
 
-    # LSCI-V2-D1: explicit empty key NEVER falls back to clean defaults!
+    # LSCI-V2-D1: explicit key presence check; empty value NEVER falls back to clean defaults
     lean_src = cfg["lean_source"] if "lean_source" in cfg else default_lean
     n_samples = cfg["n_samples"] if "n_samples" in cfg else 100
     label_horizon = cfg["label_horizon"] if "label_horizon" in cfg else 2
@@ -866,19 +1135,34 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
     pg_findings: List[Dict[str, Any]] = []
     ls_findings: List[Dict[str, Any]] = []
 
-    lean_res = _audit_lean_hardened(lean_src)
-    for v in lean_res["violations"]:
-        pg_findings.append({"rule_id": "PG-LEAN-001", "level": "error", "line": 1, "message": v})
+    lean_res = audit_lean_ci_execution(
+        lean_source=lean_src,
+        lean_stdout=cfg.get("lean_stdout"),
+        lean_stderr=cfg.get("lean_stderr"),
+        exit_code=cfg.get("lean_exit_code"),
+        timed_out=cfg["lean_timed_out"] if "lean_timed_out" in cfg else False,
+        expected_theorems=cfg.get("expected_theorems"),
+        required_artifacts=cfg.get("required_artifacts"),
+    )
+    pg_findings.extend(lean_res["findings"])
 
     wf_res = audit_purged_embargoed_walk_forward_v2(
-        n_samples=n_samples, splits=splits, label_horizon=label_horizon, min_embargo_bars=min_embargo
+        n_samples=n_samples,
+        splits=splits,
+        label_horizon=label_horizon,
+        min_embargo_bars=min_embargo,
     )
     ls_findings.extend(wf_res["findings"])
 
     mart_findings: List[Dict[str, Any]] = []
     mart_res: Dict[str, Any]
     if not mart_obs_bps:
-        mart_findings.append({"rule_id": "LS-SAVI-001", "level": "error", "line": 1, "message": "Empty martingale_obs_bps stream."})
+        mart_findings.append({
+            "rule_id": "LS-SAVI-001",
+            "level": "error",
+            "line": 1,
+            "message": "Empty martingale_obs_bps stream.",
+        })
         mart_res = {"verdict": "VILLE_INVALID_REJECT", "anytime_alarm": True, "steps": 0, "peak_wealth": 0.0}
     else:
         try:
@@ -887,7 +1171,7 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
                 stake_bps=cfg["stake_bps"] if "stake_bps" in cfg else 5000,
                 alpha_bps=cfg["alpha_bps"] if "alpha_bps" in cfg else 500,
             )
-            for idx, obs in enumerate(mart_obs_bps, start=1):
+            for obs in mart_obs_bps:
                 mart.update_bps(obs)
             mart_res = mart.summary()
             if mart_res["anytime_alarm"]:
@@ -908,54 +1192,87 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
     vendi_res = compute_orthogonal_ast_dual_vendi_v2(ast_candidates, qualities=qualities)
     pg_findings.extend(vendi_res["findings"])
 
-    # LSCI-V2-D6: Input-bound RFC 6962 Merkle leaves + full proof verification + key policy
     crypto_findings: List[Dict[str, Any]] = []
     ephemeral_used = hmac_key is None
-    eff_key = hmac_key if hmac_key is not None else b"proofgate-v20-ephemeral-selftest-key-32b"
+    eff_key = hmac_key if hmac_key is not None else b"proofgate-v21-ephemeral-selftest-key-32b"
     if require_explicit_key and ephemeral_used:
-        crypto_findings.append({"rule_id": "PG-CRYPTO-001", "level": "error", "line": 1, "message": "Explicit HMAC key required."})
+        crypto_findings.append({
+            "rule_id": "PG-CRYPTO-001",
+            "level": "error",
+            "line": 1,
+            "message": "Explicit HMAC key required.",
+        })
     if not isinstance(eff_key, (bytes, bytearray)) or len(eff_key) < 16:
-        crypto_findings.append({"rule_id": "PG-CRYPTO-002", "level": "error", "line": 1, "message": "HMAC key must be >= 16 bytes."})
+        crypto_findings.append({
+            "rule_id": "PG-CRYPTO-002",
+            "level": "error",
+            "line": 1,
+            "message": "HMAC key must be >= 16 bytes.",
+        })
+
+    def _safe_hash_obj(val: Any) -> str:
+        try:
+            return _sha256_bytes(rfc8785_canonical_bytes_v2(val))
+        except (TypeError, ValueError):
+            return _sha256_bytes(repr(val).encode("utf-8"))
 
     input_hashes = {
         "lean_source_sha256": _sha256_bytes(str(lean_src).encode("utf-8")),
-        "splits_sha256": _sha256_bytes(rfc8785_canonical_bytes_v2(splits)),
-        "martingale_obs_sha256": _sha256_bytes(rfc8785_canonical_bytes_v2(list(mart_obs_bps))),
-        "alpess_rows_sha256": _sha256_bytes(rfc8785_canonical_bytes_v2(list(alpess_rows))),
-        "ast_candidates_sha256": _sha256_bytes(rfc8785_canonical_bytes_v2(list(ast_candidates))),
+        "lean_artifacts_sha256": _safe_hash_obj(lean_res["artifact_hashes"]),
+        "splits_sha256": _safe_hash_obj(splits),
+        "martingale_obs_sha256": _safe_hash_obj(list(mart_obs_bps) if isinstance(mart_obs_bps, (list, tuple)) else mart_obs_bps),
+        "alpess_rows_sha256": _safe_hash_obj(list(alpess_rows) if isinstance(alpess_rows, (list, tuple)) else alpess_rows),
+        "ast_candidates_sha256": _safe_hash_obj(list(ast_candidates) if isinstance(ast_candidates, (list, tuple)) else ast_candidates),
     }
     leaves_obj = [
-        {"stage": "lean_parsegap_v20", "input_sha256": input_hashes["lean_source_sha256"], "verdict": lean_res["verdict"]},
-        {"stage": "leakspec_cpcv_v20", "input_sha256": input_hashes["splits_sha256"], "verdict": wf_res["verdict"]},
-        {"stage": "ville_martingale_v20", "input_sha256": input_hashes["martingale_obs_sha256"], "verdict": mart_res["verdict"]},
-        {"stage": "alpess_bft_v20", "input_sha256": input_hashes["alpess_rows_sha256"], "verdict": alpess_res["verdict"]},
-        {"stage": "dual_vendi_v20", "input_sha256": input_hashes["ast_candidates_sha256"], "verdict": vendi_res["verdict"]},
+        {"stage": "lean_ci_v21", "input_sha256": input_hashes["lean_source_sha256"], "artifacts_sha256": input_hashes["lean_artifacts_sha256"], "verdict": lean_res["verdict"]},
+        {"stage": "leakspec_cpcv_v21", "input_sha256": input_hashes["splits_sha256"], "verdict": wf_res["verdict"]},
+        {"stage": "ville_martingale_v21", "input_sha256": input_hashes["martingale_obs_sha256"], "verdict": mart_res["verdict"]},
+        {"stage": "alpess_bft_v21", "input_sha256": input_hashes["alpess_rows_sha256"], "verdict": alpess_res["verdict"]},
+        {"stage": "dual_vendi_v21", "input_sha256": input_hashes["ast_candidates_sha256"], "verdict": vendi_res["verdict"]},
     ]
     leaf_bytes = [rfc8785_canonical_bytes_v2(x) for x in leaves_obj]
     merkle = InputBoundRfc6962MerkleLog(leaf_bytes)
     prefix2 = InputBoundRfc6962MerkleLog(leaf_bytes[:2])
     inc_all_ok = all(
-        InputBoundRfc6962MerkleLog.verify_inclusion(leaf_bytes[i], i, merkle.size, merkle.inclusion_proof(i), merkle.root_hex)
+        InputBoundRfc6962MerkleLog.verify_inclusion(
+            leaf_bytes[i], i, merkle.size, merkle.inclusion_proof(i), merkle.root_hex
+        )
         for i in range(merkle.size)
     )
     cons_proof = merkle.consistency_proof(2)
-    cons_ok = InputBoundRfc6962MerkleLog.verify_consistency(2, merkle.size, prefix2.root_hex, merkle.root_hex, cons_proof)
+    cons_ok = InputBoundRfc6962MerkleLog.verify_consistency(
+        2, merkle.size, prefix2.root_hex, merkle.root_hex, cons_proof
+    )
     if not (inc_all_ok and cons_ok):
-        crypto_findings.append({"rule_id": "PG-CRYPTO-003", "level": "error", "line": 1, "message": "RFC 6962 Merkle proof verification failed."})
+        crypto_findings.append({
+            "rule_id": "PG-CRYPTO-003",
+            "level": "error",
+            "line": 1,
+            "message": "RFC 6962 Merkle proof verification failed.",
+        })
 
-    sig_mac = hmac.new(eff_key if len(eff_key) >= 16 else b"fallback-invalid-key", merkle.root_hex.encode("utf-8"), hashlib.sha256).hexdigest()
+    sig_mac = hmac.new(
+        eff_key if isinstance(eff_key, (bytes, bytearray)) and len(eff_key) >= 16 else b"fallback-invalid-key",
+        merkle.root_hex.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     pg_findings.extend(crypto_findings)
 
     x1 = 99 if lean_res["verdict"] == "ACCEPT" else 20
     x2 = 98 if wf_res["verdict"] == "ACCEPT" else 20
     x3 = 99 if (not mart_res["anytime_alarm"] and alpess_res["verdict"] == "ACCEPT") else 20
-    x4 = min(100, max(60, int(round(60 + min(40.0, vendi_res["vas2"] * 6.6))))) if vendi_res["verdict"] == "ACCEPT" else 20
+    x4 = (
+        min(100, max(60, int(round(60 + min(40.0, vendi_res["vas2"] * 6.6)))))
+        if vendi_res["verdict"] == "ACCEPT"
+        else 20
+    )
     x5 = 99 if (not crypto_findings and inc_all_ok and cons_ok) else 20
     gate_bps = proofgate_lsci_v20_hardened_gate_bps(x1, x2, x3, x4, x5)
     verdict = "ACCEPT" if (gate_bps >= 5200 and not pg_findings and not ls_findings) else "REJECT"
 
-    return {
-        "schema": "proofgate.leakspec_opteqsat.ci_bridge.v2_0",
+    receipt_body: Dict[str, Any] = {
+        "schema": "proofgate.leakspec_opteqsat.ci_bridge.v2_1",
         "version": MODULE_VERSION,
         "verdict": verdict,
         "gate_score_bps": gate_bps,
@@ -975,3 +1292,11 @@ def run_joint_leakspec_opteqsat_v20_pipeline(
         "leakspec_findings": ls_findings,
         "cost_usd": COST_USD,
     }
+    canonical_receipt_bytes = rfc8785_canonical_bytes_v2(receipt_body)
+    receipt_body["receipt_sha256"] = _sha256_bytes(canonical_receipt_bytes)
+    return receipt_body
+
+
+def emit_deterministic_receipt_json(pipeline_result: Mapping[str, Any]) -> str:
+    """Serialize a pipeline result into deterministic RFC 8785 JSON with zero ASCII-36."""
+    return rfc8785_canonical_bytes_v2(pipeline_result).decode("utf-8")
