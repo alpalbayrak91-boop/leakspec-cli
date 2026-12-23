@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib-blue.svg)](pyproject.toml)
 [![SARIF 2.1.0](https://img.shields.io/badge/OASIS-SARIF%20v2.1.0-informational.svg)](src/leakspec/sarif_taxonomy.py)
-[![Lean 4 Verified](https://img.shields.io/badge/Lean%204.36.0-14%20Theorems%20(--trust%3D0)-purple.svg)](formal/LeakSpecCausalMask.lean)
+[![Lean 4 Verified](https://img.shields.io/badge/Lean%204.36.0-14%20Theorems%20%28--trust%3D0%29-purple.svg)](formal/LeakSpecCausalMask.lean)
 
 **LeakSpec (`leakspec-kk` v3.1.0)** is an independent, zero-dependency Pure Python 3.10+ verification suite and CI/CD gate that detects temporal lookahead bias, cross-validation purging/embargo breaches, nonlinear future-target leakage, train-test benchmark contamination, accidental secret/credential exposure, and causal-mask violations across machine learning feature stores, quantitative backtests, configuration files, and evaluation benchmarks.
 
