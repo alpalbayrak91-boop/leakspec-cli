@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Alp Albayrak
 # SPDX-License-Identifier: MIT
-"""LeakSpec OptEqSat Fail-Closed CI Bridge v2.1.0 (selmanbey72 Madde #7 / d99cae94937767f3).
+"""LeakSpec OptEqSat Fail-Closed CI Bridge v2.1.0.
 
 Closes all structural fail-open defects reproduced on v1.4.0 (LSCI-V2-D1..D6) plus
 -O AST safety (LSCI-V2-D7), USD-only zero-ASCII-36 hygiene (LSCI-V2-D8), and explicit
