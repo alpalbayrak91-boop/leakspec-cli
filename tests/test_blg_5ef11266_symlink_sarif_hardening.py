@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Alp Albayrak
 # SPDX-License-Identifier: MIT
-"""Regression tests for BLG-5EF11266 symlink fail-closed & SARIF URI sanitization across public main."""
+"""Regression tests for security regression symlink fail-closed & SARIF URI sanitization across public main."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class TestBlg5ef11266SymlinkAndSarifHardening(unittest.TestCase):
             outside.mkdir()
             (target / "clean.txt").write_text("hello=world\n", encoding="utf-8")
             (outside / "secret.env").write_text(
-                "GITHUB_TOKEN=ghp_123456789012345678901234567890123456\n",
+                "GITHUB_TOKEN=" + "ghp_" + "1234567890" * 3 + "123456\n",
                 encoding="utf-8",
             )
             os.symlink(outside / "secret.env", target / "link_secret.env")

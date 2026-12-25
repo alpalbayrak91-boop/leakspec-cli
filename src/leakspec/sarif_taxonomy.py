@@ -759,7 +759,7 @@ def _stable_finding_key(f: Mapping[str, object]) -> str:
 def sanitize_sarif_uri(raw_uri: object, fallback: str = "artifact.unknown") -> str:
     """Sanitize a SARIF v2.1.0 artifactLocation.uri into a safe relative POSIX path.
 
-    Closes SARIF URI injection (BLG-5EF11266 / RT-15): strips URI schemes
+    Closes SARIF URI injection: strips URI schemes
     (javascript:, file:, data:, etc.), query/fragment suffixes, percent-encoding,
     control chars, ASCII-36, parent-directory traversals ('..'), and leading
     CLI-flag dashes while leaving clean relative POSIX paths unchanged.
