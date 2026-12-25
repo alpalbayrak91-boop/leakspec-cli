@@ -23,6 +23,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from .contamination_lsh import canonicalize_text
 from .core import invert_spd_cholesky
 from .sarif_taxonomy import (
+    sanitize_sarif_uri,
     OASIS_SARIF_210_SCHEMA_URI,
     SARIF_RULE_TAXONOMY,
     canonical_jcs_bytes,
@@ -1050,6 +1051,7 @@ def build_sarif_crelt_agentlens_report(
     extra_properties: Optional[Mapping[str, object]] = None,
 ) -> Dict[str, object]:
     """Builds an OASIS SARIF v2.1.0 report supporting LS-TIME-001..011."""
+    artifact_uri = sanitize_sarif_uri(artifact_uri, fallback="crelt_agentlens_audit.json")
     results: List[Dict[str, object]] = []
     leaf_hashes: List[bytes] = []
     for f in findings:
