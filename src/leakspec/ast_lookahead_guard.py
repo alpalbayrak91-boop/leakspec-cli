@@ -23,6 +23,8 @@ import tokenize
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from .sarif_taxonomy import sanitize_sarif_uri
+
 REPO_URI = "https://github.com/alpalbayrak91-boop/leakspec-cli"
 SARIF_SCHEMA_URI = (
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/"
@@ -883,18 +885,46 @@ def scan_python_source_for_lookahead(
     return findings
 
 
-def _iter_python_files(target: Path) -> List[Path]:
+def _iter_python_files_with_symlink_count(target: Path) -> Tuple[List[Path], int]:
+    if target.is_symlink():
+        raise ValueError(f"Symlink target rejected (fail-closed): {target}")
     if not target.exists():
         raise FileNotFoundError(f"Target path does not exist: {target}")
     if target.is_file():
-        return [target]
+        return [target], 0
+    base_resolved = target.resolve()
     files: List[Path] = []
-    for root, dirs, filenames in os.walk(target):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+    skipped_symlinks = 0
+    for root, dirs, filenames in os.walk(target, followlinks=False):
+        kept_dirs: List[str] = []
+        for d in sorted(dirs):
+            if d in SKIP_DIRS:
+                continue
+            dp = Path(root) / d
+            if dp.is_symlink():
+                skipped_symlinks += 1
+                continue
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
         for fn in sorted(filenames):
-            if fn.endswith(".py"):
-                files.append(Path(root) / fn)
+            if not fn.endswith(".py"):
+                continue
+            fp = Path(root) / fn
+            if fp.is_symlink():
+                skipped_symlinks += 1
+                continue
+            try:
+                fp.resolve().relative_to(base_resolved)
+            except ValueError:
+                skipped_symlinks += 1
+                continue
+            files.append(fp)
     files.sort(key=lambda p: p.as_posix())
+    return files, skipped_symlinks
+
+
+def _iter_python_files(target: Path) -> List[Path]:
+    files, _ = _iter_python_files_with_symlink_count(target)
     return files
 
 
@@ -919,7 +949,7 @@ def scan_path_for_ast_lookahead(
         raise ValueError(f"min_severity must be one of {sorted(SEVERITY_RANK)}, got {min_severity!r}")
 
     target = Path(target_path)
-    files = _iter_python_files(target)
+    files, files_skipped_symlink = _iter_python_files_with_symlink_count(target)
     base_dir = target.parent if target.is_file() else target
     norm_excludes = tuple(str(g) for g in exclude_globs if str(g).strip())
 
@@ -962,6 +992,7 @@ def scan_path_for_ast_lookahead(
         "exit_code_recommended": exit_code,
         "files_scanned": files_scanned,
         "files_skipped_excluded": files_skipped_excluded,
+        "files_skipped_symlink": files_skipped_symlink,
         "files_skipped_large": files_skipped_large,
         "files_skipped_syntax_error": files_skipped_syntax_error,
         "findings": findings,
@@ -994,7 +1025,7 @@ def build_ast_sarif_report(scan_report: Mapping[str, object]) -> Dict[str, objec
     results: List[Dict[str, object]] = []
     for f in scan_report.get("findings", []):
         rule_id = str(f["rule_id"])
-        file_uri = str(f["file"])
+        file_uri = sanitize_sarif_uri(f["file"], fallback="artifact.unknown")
         line_no = int(f["line"])
         col_no = int(f["column"])
         detail = str(f["detail"])

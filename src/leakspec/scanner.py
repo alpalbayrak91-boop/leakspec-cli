@@ -14,6 +14,7 @@ import json
 import math
 import random
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Dict, List, Mapping, Sequence, Tuple
 
 from .core import (
@@ -25,6 +26,7 @@ from .core import (
     audit_causality,
     mv_kk_joint_audit,
 )
+from .sarif_taxonomy import sanitize_sarif_uri
 
 _UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _NAIVE_EPOCH = datetime(1970, 1, 1)
@@ -100,6 +102,8 @@ def load_feature_store_csv(
       - Drops rows with non-finite/missing numeric values and logs exact drop count.
       - Auto-discovers numeric feature columns when feature_cols is omitted.
     """
+    if Path(csv_path).is_symlink():
+        raise ValueError(f"Symlink CSV target rejected (fail-closed): {csv_path}")
     with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
@@ -531,7 +535,7 @@ def audit_csv_file(
 def build_sarif_report(audit_report: Mapping[str, object]) -> Dict[str, object]:
     """Builds a GitHub Code Scanning compliant SARIF 2.1.0 document from a store audit report."""
     from . import __version__
-    source_uri = str(audit_report.get("source", "feature_store.csv"))
+    source_uri = sanitize_sarif_uri(audit_report.get("source", "feature_store.csv"), fallback="feature_store.csv")
     repo_uri = "https://github.com/alpalbayrak91-boop/leakspec-cli"
     results: List[Dict[str, object]] = []
 

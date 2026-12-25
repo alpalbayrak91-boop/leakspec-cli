@@ -755,6 +755,58 @@ def _stable_finding_key(f: Mapping[str, object]) -> str:
     return ";".join(parts) if parts else "global"
 
 
+
+def sanitize_sarif_uri(raw_uri: object, fallback: str = "artifact.unknown") -> str:
+    """Sanitize a SARIF v2.1.0 artifactLocation.uri into a safe relative POSIX path.
+
+    Closes SARIF URI injection (BLG-5EF11266 / RT-15): strips URI schemes
+    (javascript:, file:, data:, etc.), query/fragment suffixes, percent-encoding,
+    control chars, ASCII-36, parent-directory traversals ('..'), and leading
+    CLI-flag dashes while leaving clean relative POSIX paths unchanged.
+    """
+    s = str(raw_uri if raw_uri is not None else "").strip().replace(chr(92), "/")
+    # Strip query and fragment
+    for sep in ("?", "#"):
+        idx = s.find(sep)
+        if idx != -1:
+            s = s[:idx]
+    # Strip leading scheme://authority or scheme:
+    while True:
+        colon = s.find(":")
+        if colon == -1:
+            break
+        slash = s.find("/")
+        if slash != -1 and slash < colon:
+            s = s.replace(":", "_")
+            break
+        rest = s[colon + 1 :]
+        if rest.startswith("//"):
+            rest = rest[2:]
+            next_slash = rest.find("/")
+            s = rest[next_slash + 1 :] if next_slash != -1 else ""
+        else:
+            s = rest
+    # Filter control chars, DEL, ASCII-36, percent-encoding, and colons
+    cleaned = "".join(
+        ch for ch in s
+        if 32 <= ord(ch) < 127 and ord(ch) != 36 and ch not in ("%", ":")
+    )
+    segs = []
+    for seg in cleaned.split("/"):
+        seg = seg.strip()
+        if not seg or seg in (".", ".."):
+            continue
+        if seg.startswith("-"):
+            seg = seg.lstrip("-")
+            if not seg:
+                continue
+        segs.append(seg)
+    result = "/".join(segs)[:256]
+    if result:
+        return result
+    return fallback if fallback != raw_uri else "artifact.unknown"
+
+
 def build_sarif_210_report(
     findings: Sequence[Mapping[str, object]],
     artifact_uri: str = "feature_store.csv",
@@ -767,6 +819,7 @@ def build_sarif_210_report(
     helpUri, ruleIndex, order-invariant GitHub Code Scanning partialFingerprints,
     and RFC 8785 JCS + RFC 6962 SHA-256 Merkle audit digests.
     """
+    artifact_uri = sanitize_sarif_uri(artifact_uri, fallback="feature_store.csv")
     sarif_results: List[Dict[str, object]] = []
     finding_leaf_hashes: List[bytes] = []
 
